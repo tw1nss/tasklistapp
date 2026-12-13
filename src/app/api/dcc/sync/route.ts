@@ -62,19 +62,19 @@ export async function POST(request: NextRequest) {
     const targets: DccDatasetKey[] =
       parsed.data.target === "all" ? ALL_DATASETS : [parsed.data.target];
 
-    const urlMap: Record<DccDatasetKey, string | null> = {
-      stockOnhand: config.stockOnhandUrl,
-      slocMaster: config.slocMasterUrl,
-      msltc: config.msltcUrl,
-      rackMaster: config.rackMasterUrl,
+    const chartMap: Record<DccDatasetKey, string | null> = {
+      stockOnhand: config.stockOnhandChart,
+      slocMaster: config.slocMasterChart,
+      msltc: config.msltcChart,
+      rackMaster: config.rackMasterChart,
     };
 
-    const hasAnyUrl = targets.some((key) => Boolean(urlMap[key]?.trim()));
-    if (!hasAnyUrl) {
+    const hasAnyChart = targets.some((key) => Boolean(chartMap[key]?.trim()));
+    if (!hasAnyChart) {
       return NextResponse.json(
         {
           error:
-            "URL endpoint Superset untuk sumber data yang dipilih masih kosong.",
+            "Chart ID / URL Superset untuk sumber data yang dipilih masih kosong.",
         },
         { status: 400 }
       );
@@ -89,7 +89,8 @@ export async function POST(request: NextRequest) {
       try {
         const res = await syncSingleSupersetDataset(
           dataset,
-          urlMap[dataset],
+          config.baseUrl,
+          chartMap[dataset],
           config.cookieHeader,
           config.csrfToken
         );

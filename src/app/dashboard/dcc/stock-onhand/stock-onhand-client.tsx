@@ -38,7 +38,9 @@ interface StockOnhandRow {
   productName: string;
   inventoryStatus: string;
   rackName: string;
+  l1CategoryName: string | null;
   qty: number;
+  sohLatestTimestamp: string | null;
   sloc: string | null;
   slocName: string | null;
   slocCategory: string | null;
@@ -62,7 +64,9 @@ interface StockOnhandResponse {
   filterOptions: {
     locations: string[];
     inventoryStatuses: string[];
+    categories: string[];
     zones: string[];
+    masterRacks: string[];
     slocs: { code: string; label: string }[];
     msltcStatuses: string[];
   };
@@ -138,6 +142,7 @@ export function StockOnhandClient({
   const [rackInput, setRackInput] = useState("");
   const [appliedRack, setAppliedRack] = useState("");
   const [zone, setZone] = useState("");
+  const [l1CategoryName, setL1CategoryName] = useState("");
   const [inventoryStatus, setInventoryStatus] = useState("");
   const [qtyOp, setQtyOp] = useState("");
   const [qtyVal, setQtyVal] = useState("");
@@ -187,6 +192,7 @@ export function StockOnhandClient({
       if (locationName) params.set("locationName", locationName);
       if (appliedRack) params.set("rackName", appliedRack);
       if (zone) params.set("zone", zone);
+      if (l1CategoryName) params.set("l1CategoryName", l1CategoryName);
       if (inventoryStatus) params.set("inventoryStatus", inventoryStatus);
       if (qtyOp) {
         params.set("qtyOp", qtyOp);
@@ -226,6 +232,7 @@ export function StockOnhandClient({
     locationName,
     appliedRack,
     zone,
+    l1CategoryName,
     inventoryStatus,
     qtyOp,
     qtyVal,
@@ -253,6 +260,7 @@ export function StockOnhandClient({
     setRackInput("");
     setAppliedRack("");
     setZone("");
+    setL1CategoryName("");
     setInventoryStatus("");
     setQtyOp("");
     setQtyVal("");
@@ -427,6 +435,7 @@ export function StockOnhandClient({
                 locationName: locationName || undefined,
                 rackName: appliedRack || undefined,
                 zone: zone || undefined,
+                l1CategoryName: l1CategoryName || undefined,
                 inventoryStatus: inventoryStatus || undefined,
                 qtyOp: qtyOp || undefined,
                 qtyVal:
@@ -566,7 +575,7 @@ export function StockOnhandClient({
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Total Qty Onhand
+              Total Qty Stock
             </span>
             <Boxes className="h-5 w-5 text-emerald-600" />
           </div>
@@ -620,14 +629,28 @@ export function StockOnhandClient({
             <Filter className="h-4 w-4 text-blue-600" />
             <span>Filter Data Stock Onhand</span>
           </h2>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Filter</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
+              <input
+                type="checkbox"
+                checked={msltc !== ""}
+                onChange={(e) => {
+                  setMsltc(e.target.checked ? "only" : "");
+                  setPage(1);
+                }}
+                className="h-4 w-4 rounded border-amber-400 text-amber-600"
+              />
+              <span>Hanya SKU Masuk MSLTC</span>
+            </label>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Filter</span>
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleApplyFilterForm} className="space-y-3">
@@ -662,12 +685,37 @@ export function StockOnhandClient({
 
             <input
               type="text"
+              list="dcc-rack-master-options"
               value={rackInput}
               onChange={(e) => setRackInput(e.target.value)}
               placeholder="Kode / Prefix Rack (mis. L2-AMD-A9)"
               className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             />
+            <datalist id="dcc-rack-master-options">
+              {(options?.masterRacks ?? []).map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
 
+            <select
+              value={l1CategoryName}
+              onChange={(e) => {
+                setL1CategoryName(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter L1 Category"
+              className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="">Semua Kategori L1</option>
+              {(options?.categories ?? []).map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <select
               value={zone}
               onChange={(e) => {
@@ -684,9 +732,7 @@ export function StockOnhandClient({
                 </option>
               ))}
             </select>
-          </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <select
               value={inventoryStatus}
               onChange={(e) => {
@@ -931,9 +977,10 @@ export function StockOnhandClient({
                     <th className="px-3 py-3">Product ID</th>
                     <th className="px-3 py-3">SKU Number</th>
                     <th className="px-3 py-3">Product Name</th>
+                    <th className="px-3 py-3">L1 Category</th>
                     <th className="px-3 py-3">Status</th>
                     <th className="px-3 py-3">Rack Name</th>
-                    <th className="px-3 py-3 text-right">Qty</th>
+                    <th className="px-3 py-3 text-right">Stock (Qty)</th>
                     <th className="px-3 py-3">SLOC / MSLTC</th>
                     <th className="px-3 py-3 text-right">Detail</th>
                   </tr>
@@ -970,6 +1017,15 @@ export function StockOnhandClient({
                           <p className="line-clamp-2">
                             {row.productName || "-"}
                           </p>
+                        </td>
+                        <td className="px-3 py-3 text-xs text-slate-600">
+                          {row.l1CategoryName ? (
+                            <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {row.l1CategoryName}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           <span
@@ -1467,9 +1523,23 @@ export function StockOnhandClient({
                 </dd>
               </div>
               <div className="rounded-xl bg-slate-50 p-3">
-                <dt className="font-semibold text-slate-500">Qty Onhand</dt>
+                <dt className="font-semibold text-slate-500">Stock (Qty)</dt>
                 <dd className="mt-0.5 font-mono font-bold text-emerald-700">
                   {detailRow.qty.toLocaleString("id-ID")}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <dt className="font-semibold text-slate-500">L1 Category</dt>
+                <dd className="mt-0.5 font-bold text-slate-900">
+                  {detailRow.l1CategoryName || "-"}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <dt className="font-semibold text-slate-500">
+                  SOH Latest Timestamp
+                </dt>
+                <dd className="mt-0.5 font-mono text-[11px] font-bold text-slate-900">
+                  {detailRow.sohLatestTimestamp || "-"}
                 </dd>
               </div>
               {detailRow.msltc && (

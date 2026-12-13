@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
       locationName: params.get("locationName") || "",
       rackName: params.get("rackName") || "",
       zone: params.get("zone") || "",
+      l1CategoryName: params.get("l1CategoryName") || "",
       inventoryStatus: params.get("inventoryStatus") || "",
       qtyOp: params.get("qtyOp") || "",
       qtyVal: parseNumericParam(params.get("qtyVal")),
@@ -44,7 +45,9 @@ export async function GET(request: NextRequest) {
       config,
       distinctLocations,
       distinctStatuses,
+      distinctCategories,
       distinctZones,
+      distinctMasterRacks,
       slocMasters,
       distinctStockSlocs,
       distinctMsltcStatuses,
@@ -78,11 +81,23 @@ export async function GET(request: NextRequest) {
         select: { inventoryStatus: true },
         orderBy: { inventoryStatus: "asc" },
       }),
+      prisma.stockOnhand.findMany({
+        where: { l1CategoryName: { not: null } },
+        distinct: ["l1CategoryName"],
+        select: { l1CategoryName: true },
+        orderBy: { l1CategoryName: "asc" },
+      }),
       prisma.rackMaster.findMany({
         where: { zone: { not: null } },
         distinct: ["zone"],
         select: { zone: true },
         orderBy: { zone: "asc" },
+      }),
+      prisma.rackMaster.findMany({
+        distinct: ["rackName"],
+        select: { rackName: true },
+        orderBy: { rackName: "asc" },
+        take: 500,
       }),
       prisma.slocMaster.findMany({
         orderBy: { slocCode: "asc" },
@@ -170,7 +185,9 @@ export async function GET(request: NextRequest) {
         productName: item.productName,
         inventoryStatus: item.inventoryStatus,
         rackName: item.rackName,
+        l1CategoryName: item.l1CategoryName ?? null,
         qty: item.qty,
+        sohLatestTimestamp: item.sohLatestTimestamp ?? null,
         sloc: effectiveSloc,
         slocName: slocMeta?.slocName ?? null,
         slocCategory: slocMeta?.category ?? null,
@@ -216,9 +233,15 @@ export async function GET(request: NextRequest) {
         inventoryStatuses: distinctStatuses
           .map((s) => s.inventoryStatus)
           .filter(Boolean),
+        categories: distinctCategories
+          .map((c) => c.l1CategoryName)
+          .filter((c): c is string => Boolean(c)),
         zones: distinctZones
           .map((z) => z.zone)
           .filter((z): z is string => Boolean(z)),
+        masterRacks: distinctMasterRacks
+          .map((r) => r.rackName)
+          .filter(Boolean),
         slocs: Array.from(slocOptionSet.entries()).map(([code, label]) => ({
           code,
           label,

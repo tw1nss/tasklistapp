@@ -146,36 +146,40 @@ model TaskAuditLog {
 }
 
 model SupersetConfig {
-  id             String    @id @default(uuid())
-  cookieHeader   String    @default("")
-  csrfToken      String?
-  stockOnhandUrl String?
-  slocMasterUrl  String?
-  msltcUrl       String?
-  rackMasterUrl  String?
-  lastSyncAt     DateTime?
-  lastSyncStatus String?
-  updatedBy      String?
-  updatedAt      DateTime  @updatedAt
+  id               String    @id @default(uuid())
+  baseUrl          String    @default("https://dash.astronauts.id")
+  cookieHeader     String    @default("")
+  csrfToken        String?
+  stockOnhandChart String?
+  slocMasterChart  String?
+  msltcChart       String?
+  rackMasterChart  String?
+  lastSyncAt       DateTime?
+  lastSyncStatus   String?
+  updatedBy        String?
+  updatedAt        DateTime  @updatedAt
 }
 
 model StockOnhand {
-  id              String   @id @default(uuid())
-  locationName    String
-  productId       String
-  skuNumber       String
-  productName     String
-  inventoryStatus String
-  rackName        String
-  qty             Float    @default(0)
-  sloc            String?
-  rawJson         String   @default("{}")
-  syncedAt        DateTime @default(now())
+  id                 String   @id @default(uuid())
+  locationName       String
+  productId          String
+  skuNumber          String
+  productName        String
+  inventoryStatus    String
+  rackName           String
+  l1CategoryName     String?
+  qty                Float    @default(0)
+  sohLatestTimestamp String?
+  sloc               String?
+  rawJson            String   @default("{}")
+  syncedAt           DateTime @default(now())
 
   @@index([skuNumber])
   @@index([rackName])
   @@index([locationName])
   @@index([inventoryStatus])
+  @@index([l1CategoryName])
   @@index([qty])
   @@index([sloc])
 }

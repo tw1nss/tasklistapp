@@ -10,6 +10,8 @@ import {
   Database,
   Eye,
   EyeOff,
+  Globe,
+  Hash,
   Loader2,
   PackageSearch,
   RefreshCw,
@@ -18,18 +20,23 @@ import {
   X,
 } from "lucide-react";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import {
+  DEFAULT_SUPERSET_BASE_URL,
+  extractChartId,
+} from "@/lib/superset-chart";
 
 type DatasetKey = "stockOnhand" | "slocMaster" | "msltc" | "rackMaster";
 
 interface SupersetConfigView {
   id: string | null;
+  baseUrl: string;
   hasCookie: boolean;
   cookieMasked: string;
   hasCsrfToken: boolean;
-  stockOnhandUrl: string;
-  slocMasterUrl: string;
-  msltcUrl: string;
-  rackMasterUrl: string;
+  stockOnhandChart: string;
+  slocMasterChart: string;
+  msltcChart: string;
+  rackMasterChart: string;
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
   updatedAt: string | null;
@@ -46,34 +53,39 @@ interface DatasetSyncResult {
   dataset: DatasetKey;
   status: "success" | "skipped" | "error";
   count: number;
+  chartId?: string | null;
   format?: "csv" | "json";
   durationMs: number;
   message: string;
 }
 
-const DATASET_LABELS: Record<
+const DATASET_META: Record<
   DatasetKey,
-  { title: string; subtitle: string; urlField: keyof SupersetConfigView }
+  { title: string; subtitle: string; placeholder: string }
 > = {
   stockOnhand: {
     title: "Stock Update Onhand",
-    subtitle: "Data stok onhand per SKU, rack, lokasi, dan qty",
-    urlField: "stockOnhandUrl",
+    subtitle: "Data stok onhand per SKU, rack, kategori L1, lokasi, dan stock",
+    placeholder:
+      "27917 atau https://dash.astronauts.id/explore/?...&slice_id=27917",
   },
   slocMaster: {
     title: "SLOC Master",
     subtitle: "Master kode & kategori Storage Location",
-    urlField: "slocMasterUrl",
+    placeholder:
+      "Contoh: 27918 atau https://dash.astronauts.id/explore/?...&slice_id=27918",
   },
   msltc: {
     title: "MSLTC (Near Expired)",
     subtitle: "Daftar SKU mendekati expired & sisa hari",
-    urlField: "msltcUrl",
+    placeholder:
+      "Contoh: 27919 atau https://dash.astronauts.id/explore/?...&slice_id=27919",
   },
   rackMaster: {
     title: "Rack Master",
     subtitle: "Master rack, zona, lorong, level, dan SLOC",
-    urlField: "rackMasterUrl",
+    placeholder:
+      "Contoh: 27920 atau https://dash.astronauts.id/explore/?...&slice_id=27920",
   },
 };
 
@@ -91,6 +103,42 @@ function formatDateTime(iso: string | null): string {
   }).format(date);
 }
 
+function ChartIdPreview({ value }: { value: string }) {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const chartId = extractChartId(trimmed);
+  if (chartId) {
+    return (
+      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+        <Hash className="h-3.5 w-3.5 text-emerald-600" />
+        <span>
+          Chart ID: <strong className="font-mono">{chartId}</strong>
+        </span>
+      </p>
+    );
+  }
+
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return (
+      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-800">
+        <span>
+          URL langsung terdeteksi (tanpa <code className="font-mono">slice_id</code>) — akan di-fetch langsung.
+        </span>
+      </p>
+    );
+  }
+
+  return (
+    <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+      <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+      <span>
+        Belum terdeteksi Chart ID. Masukkan angka (mis. 27917) atau tempel URL Superset yang mengandung <code className="font-mono">slice_id</code>.
+      </span>
+    </p>
+  );
+}
+
 export function DccSettingsClient() {
   const [config, setConfig] = useState<SupersetConfigView | null>(null);
   const [counts, setCounts] = useState<DccCounts>({
@@ -103,13 +151,13 @@ export function DccSettingsClient() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Form state
+  const [baseUrl, setBaseUrl] = useState(DEFAULT_SUPERSET_BASE_URL);
   const [cookieInput, setCookieInput] = useState("");
   const [showCookie, setShowCookie] = useState(false);
-  const [csrfTokenInput, setCsrfTokenInput] = useState("");
-  const [stockOnhandUrl, setStockOnhandUrl] = useState("");
-  const [slocMasterUrl, setSlocMasterUrl] = useState("");
-  const [msltcUrl, setMsltcUrl] = useState("");
-  const [rackMasterUrl, setRackMasterUrl] = useState("");
+  const [stockOnhandChart, setStockOnhandChart] = useState("");
+  const [slocMasterChart, setSlocMasterChart] = useState("");
+  const [msltcChart, setMsltcChart] = useState("");
+  const [rackMasterChart, setRackMasterChart] = useState("");
 
   const [isSaving, setIsSaving] = useState(false);
   const [syncingTarget, setSyncingTarget] = useState<
@@ -136,10 +184,11 @@ export function DccSettingsClient() {
       setConfig(cfg);
       setCounts(data.counts ?? counts);
       setCanEditConfig(Boolean(data.canEditConfig));
-      setStockOnhandUrl(cfg.stockOnhandUrl || "");
-      setSlocMasterUrl(cfg.slocMasterUrl || "");
-      setMsltcUrl(cfg.msltcUrl || "");
-      setRackMasterUrl(cfg.rackMasterUrl || "");
+      setBaseUrl(cfg.baseUrl || DEFAULT_SUPERSET_BASE_URL);
+      setStockOnhandChart(cfg.stockOnhandChart || "");
+      setSlocMasterChart(cfg.slocMasterChart || "");
+      setMsltcChart(cfg.msltcChart || "");
+      setRackMasterChart(cfg.rackMasterChart || "");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal memuat konfigurasi DCC."
@@ -162,17 +211,15 @@ export function DccSettingsClient() {
 
     try {
       const payload: Record<string, string | null> = {
-        stockOnhandUrl: stockOnhandUrl.trim(),
-        slocMasterUrl: slocMasterUrl.trim(),
-        msltcUrl: msltcUrl.trim(),
-        rackMasterUrl: rackMasterUrl.trim(),
+        baseUrl: baseUrl.trim() || DEFAULT_SUPERSET_BASE_URL,
+        stockOnhandChart: stockOnhandChart.trim(),
+        slocMasterChart: slocMasterChart.trim(),
+        msltcChart: msltcChart.trim(),
+        rackMasterChart: rackMasterChart.trim(),
       };
 
       if (cookieInput.trim()) {
         payload.cookieHeader = cookieInput.trim();
-      }
-      if (csrfTokenInput.trim()) {
-        payload.csrfToken = csrfTokenInput.trim();
       }
 
       const res = await fetch("/api/dcc/config", {
@@ -180,7 +227,7 @@ export function DccSettingsClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (handleUnauthorizedResponse(res)) return;
+      if (handleUnauthorizedResponse(res)) return false;
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setError(data?.error || "Gagal menyimpan konfigurasi Superset.");
@@ -189,8 +236,8 @@ export function DccSettingsClient() {
 
       setConfig(data.config);
       setCounts(data.counts);
+      setBaseUrl(data.config.baseUrl || DEFAULT_SUPERSET_BASE_URL);
       setCookieInput("");
-      setCsrfTokenInput("");
       setShowCookie(false);
       setNotice("Konfigurasi Superset Astro berhasil disimpan.");
       return true;
@@ -202,13 +249,25 @@ export function DccSettingsClient() {
     }
   }
 
+  function hasUnsavedChanges(): boolean {
+    if (!config) return Boolean(cookieInput.trim());
+    return (
+      Boolean(cookieInput.trim()) ||
+      (baseUrl.trim() || DEFAULT_SUPERSET_BASE_URL) !==
+        (config.baseUrl || DEFAULT_SUPERSET_BASE_URL) ||
+      stockOnhandChart.trim() !== (config.stockOnhandChart || "") ||
+      slocMasterChart.trim() !== (config.slocMasterChart || "") ||
+      msltcChart.trim() !== (config.msltcChart || "") ||
+      rackMasterChart.trim() !== (config.rackMasterChart || "")
+    );
+  }
+
   async function handleSync(target: "all" | DatasetKey) {
     setError(null);
     setNotice(null);
     setSyncResults(null);
 
-    // Jika admin mengisi cookie atau mengubah URL yang belum disimpan, simpan otomatis dulu
-    if (canEditConfig && (cookieInput.trim() || csrfTokenInput.trim())) {
+    if (canEditConfig && hasUnsavedChanges()) {
       const savedOk = await handleSaveConfig();
       if (!savedOk) return;
     }
@@ -259,6 +318,13 @@ export function DccSettingsClient() {
     }
   }
 
+  const chartValueMap: Record<DatasetKey, string> = {
+    stockOnhand: stockOnhandChart,
+    slocMaster: slocMasterChart,
+    msltc: msltcChart,
+    rackMaster: rackMasterChart,
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -267,8 +333,10 @@ export function DccSettingsClient() {
             Pengaturan Superset Astro (DCC)
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Atur Cookie sesi Superset Astro dan 4 URL endpoint CSV/JSON untuk
-            sinkronisasi data inventaris harian.
+            Tempel Cookie sesi Superset Astro dan cukup masukkan{" "}
+            <strong>Chart ID</strong> atau{" "}
+            <strong>URL atas browser Superset</strong> untuk sinkronisasi
+            otomatis.
           </p>
         </div>
 
@@ -294,27 +362,21 @@ export function DccSettingsClient() {
             <span>
               {syncingTarget === "all"
                 ? "Menyinkronkan Semua..."
-                : "Test & Sync Semua Data"}
+                : "Sync Semua Data"}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Status Ringkas Sync */}
+      {/* Kartu Status Jumlah Record & Sync Per Sumber */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {(
           ["stockOnhand", "slocMaster", "msltc", "rackMaster"] as DatasetKey[]
         ).map((key) => {
-          const meta = DATASET_LABELS[key];
+          const meta = DATASET_META[key];
           const isSyncingThis = syncingTarget === key || syncingTarget === "all";
-          const currentUrl =
-            key === "stockOnhand"
-              ? stockOnhandUrl
-              : key === "slocMaster"
-                ? slocMasterUrl
-                : key === "msltc"
-                  ? msltcUrl
-                  : rackMasterUrl;
+          const currentChart = chartValueMap[key];
+          const extracted = extractChartId(currentChart);
 
           return (
             <div
@@ -332,7 +394,9 @@ export function DccSettingsClient() {
                   {isLoading ? "—" : counts[key].toLocaleString("id-ID")}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  baris tersimpan di SQLite
+                  {extracted
+                    ? `Chart ID: ${extracted}`
+                    : "baris tersimpan di SQLite"}
                 </p>
               </div>
 
@@ -341,7 +405,7 @@ export function DccSettingsClient() {
                 disabled={
                   syncingTarget !== null ||
                   isLoading ||
-                  !currentUrl.trim() ||
+                  !currentChart.trim() ||
                   (!config?.hasCookie && !cookieInput.trim())
                 }
                 onClick={() => void handleSync(key)}
@@ -415,7 +479,7 @@ export function DccSettingsClient() {
                 }`}
               >
                 <span className="font-bold">
-                  {DATASET_LABELS[res.dataset].title}
+                  {DATASET_META[res.dataset].title}
                 </span>
                 <span>
                   {res.message} ({(res.durationMs / 1000).toFixed(2)}s)
@@ -446,9 +510,9 @@ export function DccSettingsClient() {
         <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
           <span>
-            Anda dapat menjalankan sync data, namun perubahan Cookie &amp; URL
-            Superset hanya diizinkan untuk akun SPV / Leader dengan akses{" "}
-            <strong>ALL</strong>.
+            Anda dapat menjalankan sync data, namun perubahan Cookie &amp;
+            Chart ID Superset hanya diizinkan untuk akun SPV / Leader dengan
+            akses <strong>ALL</strong>.
           </span>
         </div>
       )}
@@ -466,7 +530,7 @@ export function DccSettingsClient() {
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <label className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                   <Cookie className="h-4 w-4 text-blue-600" />
-                  Cookie Header Superset Astro
+                  Cookie Superset Astro
                 </label>
                 {config?.hasCookie && (
                   <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
@@ -475,10 +539,12 @@ export function DccSettingsClient() {
                 )}
               </div>
               <p className="mb-2 text-xs text-slate-500">
-                Salin nilai header <code className="font-mono">Cookie</code>{" "}
-                dari DevTools browser saat login Superset Astro (contoh:{" "}
-                <code className="font-mono">session=.eJx...</code>). Kosongkan
-                bila hanya ingin mengubah URL tanpa mengganti cookie tersimpan.
+                Tempel full header <code className="font-mono">Cookie</code>{" "}
+                (<code className="font-mono">session=.eJx...</code>) ATAU
+                cukup nilai token <code className="font-mono">session</code>{" "}
+                saja — sistem otomatis menambahkan awalan{" "}
+                <code className="font-mono">session=</code>. Kosongkan bila
+                tidak ingin mengganti cookie yang sudah tersimpan.
               </p>
               <div className="relative">
                 <input
@@ -490,7 +556,7 @@ export function DccSettingsClient() {
                   placeholder={
                     config?.hasCookie
                       ? "Isi di sini hanya jika ingin mengganti cookie yang tersimpan..."
-                      : "Tempel Cookie header Superset Astro..."
+                      : "Tempel Cookie Superset atau nilai session token (.eJx...)..."
                   }
                   className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-3.5 pr-12 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:bg-slate-100"
                 />
@@ -512,79 +578,92 @@ export function DccSettingsClient() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                X-CSRFToken Superset (opsional, khusus endpoint POST)
+              <label className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+                <Globe className="h-4 w-4 text-slate-500" />
+                <span>Base URL Superset Astro</span>
               </label>
               <input
-                type={showCookie ? "text" : "password"}
-                autoComplete="off"
+                type="url"
                 disabled={!canEditConfig || isSaving}
-                value={csrfTokenInput}
-                onChange={(e) => setCsrfTokenInput(e.target.value)}
-                placeholder={
-                  config?.hasCsrfToken
-                    ? "CSRF token tersimpan — isi bila ingin memperbarui"
-                    : "Opsional: isi jika endpoint /api/v1/chart/data meminta X-CSRFToken"
-                }
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder={DEFAULT_SUPERSET_BASE_URL}
                 className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
               />
             </div>
 
-            <div className="grid gap-4 pt-2">
+            <div className="space-y-4 border-t border-slate-100 pt-4">
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                  1. URL Endpoint Stock Update Onhand (CSV / JSON)
-                </label>
-                <input
-                  type="url"
-                  disabled={!canEditConfig || isSaving}
-                  value={stockOnhandUrl}
-                  onChange={(e) => setStockOnhandUrl(e.target.value)}
-                  placeholder="https://superset.astro.../superset/csv/... atau /api/v1/chart/data..."
-                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
-                />
+                <h2 className="text-sm font-bold text-slate-900">
+                  Chart ID atau URL Atas Browser Superset
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Anda bisa langsung mengetik angka{" "}
+                  <code className="font-mono">slice_id</code> (mis.{" "}
+                  <code className="font-mono">27917</code>) atau copy-paste URL
+                  lengkap dari address bar Superset.
+                </p>
               </div>
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                  2. URL Endpoint SLOC Master (CSV / JSON)
+                  1. Stock Update Onhand — Chart ID atau URL Atas Browser
+                  Superset
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   disabled={!canEditConfig || isSaving}
-                  value={slocMasterUrl}
-                  onChange={(e) => setSlocMasterUrl(e.target.value)}
-                  placeholder="https://superset.astro.../superset/csv/..."
+                  value={stockOnhandChart}
+                  onChange={(e) => setStockOnhandChart(e.target.value)}
+                  placeholder={DATASET_META.stockOnhand.placeholder}
                   className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                 />
+                <ChartIdPreview value={stockOnhandChart} />
               </div>
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                  3. URL Endpoint MSLTC (CSV / JSON)
+                  2. SLOC Master — Chart ID atau URL Atas Browser Superset
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   disabled={!canEditConfig || isSaving}
-                  value={msltcUrl}
-                  onChange={(e) => setMsltcUrl(e.target.value)}
-                  placeholder="https://superset.astro.../superset/csv/..."
+                  value={slocMasterChart}
+                  onChange={(e) => setSlocMasterChart(e.target.value)}
+                  placeholder={DATASET_META.slocMaster.placeholder}
                   className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                 />
+                <ChartIdPreview value={slocMasterChart} />
               </div>
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                  4. URL Endpoint Rack Master (CSV / JSON)
+                  3. MSLTC — Chart ID atau URL Atas Browser Superset
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   disabled={!canEditConfig || isSaving}
-                  value={rackMasterUrl}
-                  onChange={(e) => setRackMasterUrl(e.target.value)}
-                  placeholder="https://superset.astro.../superset/csv/..."
+                  value={msltcChart}
+                  onChange={(e) => setMsltcChart(e.target.value)}
+                  placeholder={DATASET_META.msltc.placeholder}
                   className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                 />
+                <ChartIdPreview value={msltcChart} />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-800">
+                  4. Rack Master — Chart ID atau URL Atas Browser Superset
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditConfig || isSaving}
+                  value={rackMasterChart}
+                  onChange={(e) => setRackMasterChart(e.target.value)}
+                  placeholder={DATASET_META.rackMaster.placeholder}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+                />
+                <ChartIdPreview value={rackMasterChart} />
               </div>
             </div>
 
@@ -610,4 +689,3 @@ export function DccSettingsClient() {
     </div>
   );
 }
-

@@ -6,6 +6,7 @@ import {
   TASK_STATUSES,
   USER_ROLES,
 } from "@/lib/constants";
+import { extractChartId } from "@/lib/superset-chart";
 
 export const userRoleSchema = z.enum(USER_ROLES);
 export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
@@ -289,27 +290,45 @@ export const reviewTaskSchema = z.discriminatedUnion("decision", [
   }),
 ]);
 
-const optionalSupersetUrlSchema = z
+const optionalSupersetBaseUrlSchema = z
   .string()
   .trim()
-  .max(2000, "URL maksimal 2000 karakter")
+  .max(500, "Base URL maksimal 500 karakter")
   .refine(
     (val) =>
       val === "" ||
       val.startsWith("http://") ||
       val.startsWith("https://"),
-    { message: "URL Superset harus diawali http:// atau https://" }
+    { message: "Base URL Superset harus diawali http:// atau https://" }
+  )
+  .optional();
+
+const optionalSupersetChartSchema = z
+  .string()
+  .trim()
+  .max(2500, "Input Chart ID / URL maksimal 2500 karakter")
+  .refine(
+    (val) =>
+      val === "" ||
+      extractChartId(val) !== null ||
+      val.startsWith("http://") ||
+      val.startsWith("https://"),
+    {
+      message:
+        "Masukkan angka Chart ID (mis. 27917) atau tempel URL Superset yang valid",
+    }
   )
   .nullable()
   .optional();
 
 export const updateSupersetConfigSchema = z.object({
+  baseUrl: optionalSupersetBaseUrlSchema,
   cookieHeader: z.string().trim().max(16000, "Cookie terlalu panjang").optional(),
   csrfToken: z.string().trim().max(2000, "CSRF token terlalu panjang").nullable().optional(),
-  stockOnhandUrl: optionalSupersetUrlSchema,
-  slocMasterUrl: optionalSupersetUrlSchema,
-  msltcUrl: optionalSupersetUrlSchema,
-  rackMasterUrl: optionalSupersetUrlSchema,
+  stockOnhandChart: optionalSupersetChartSchema,
+  slocMasterChart: optionalSupersetChartSchema,
+  msltcChart: optionalSupersetChartSchema,
+  rackMasterChart: optionalSupersetChartSchema,
 });
 
 export const dccSyncRequestSchema = z.object({
@@ -324,6 +343,7 @@ export const dccFilterInputSchema = z.object({
   locationName: z.string().trim().optional(),
   rackName: z.string().trim().optional(),
   zone: z.string().trim().optional(),
+  l1CategoryName: z.string().trim().optional(),
   inventoryStatus: z.string().trim().optional(),
   qtyOp: z
     .enum(["", "eq", "gt", "gte", "lt", "lte", "between"])
@@ -347,7 +367,7 @@ export const createDccTasksSchema = z
       .min(1, "Divisi wajib dipilih"),
     assignedTo: z.string().trim().optional(),
     assigneeIds: z.array(z.string().trim().min(1)).max(50).optional(),
-    title: z.string().trim().max(180).optional(),
+    title: z.string().trim().max(180).nullable().optional(),
     description: z.string().trim().max(2000).nullable().optional(),
     priority: taskPrioritySchema,
     dueAt: z

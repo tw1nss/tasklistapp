@@ -6,6 +6,7 @@ export interface StockOnhandFilterParams {
   locationName?: string;
   rackName?: string;
   zone?: string;
+  l1CategoryName?: string;
   inventoryStatus?: string;
   qtyOp?: string;
   qtyVal?: string | number | null;
@@ -33,6 +34,7 @@ export async function buildStockOnhandWhere(
   const locationName = filters.locationName?.trim() || "";
   const rackName = filters.rackName?.trim() || "";
   const zone = filters.zone?.trim() || "";
+  const l1CategoryName = filters.l1CategoryName?.trim() || "";
   const inventoryStatus = filters.inventoryStatus?.trim() || "";
   const qtyOp = filters.qtyOp?.trim() || "";
   const qtyVal = parseNumericParam(filters.qtyVal);
@@ -61,6 +63,10 @@ export async function buildStockOnhandWhere(
 
   if (inventoryStatus) {
     andConditions.push({ inventoryStatus });
+  }
+
+  if (l1CategoryName) {
+    andConditions.push({ l1CategoryName });
   }
 
   if (zone) {

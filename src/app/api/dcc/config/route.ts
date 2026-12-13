@@ -5,6 +5,11 @@ import {
   requireLeaderSpv,
 } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import {
+  DEFAULT_SUPERSET_BASE_URL,
+  extractChartId,
+  normalizeSupersetCookie,
+} from "@/lib/superset-chart";
 import { updateSupersetConfigSchema } from "@/lib/validations";
 
 function maskSecret(secret: string | null | undefined): string {
@@ -23,6 +28,41 @@ async function getDccCounts() {
   return { stockOnhand, slocMaster, msltc, rackMaster };
 }
 
+function serializeConfigResponse(config: {
+  id: string;
+  baseUrl: string;
+  cookieHeader: string;
+  csrfToken: string | null;
+  stockOnhandChart: string | null;
+  slocMasterChart: string | null;
+  msltcChart: string | null;
+  rackMasterChart: string | null;
+  lastSyncAt: Date | null;
+  lastSyncStatus: string | null;
+  updatedAt: Date;
+} | null) {
+  return {
+    id: config?.id ?? null,
+    baseUrl: config?.baseUrl || DEFAULT_SUPERSET_BASE_URL,
+    hasCookie: Boolean(config?.cookieHeader && config.cookieHeader.trim()),
+    cookieMasked: maskSecret(config?.cookieHeader),
+    hasCsrfToken: Boolean(config?.csrfToken && config.csrfToken.trim()),
+    stockOnhandChart: config?.stockOnhandChart ?? "",
+    slocMasterChart: config?.slocMasterChart ?? "",
+    msltcChart: config?.msltcChart ?? "",
+    rackMasterChart: config?.rackMasterChart ?? "",
+    extractedIds: {
+      stockOnhand: extractChartId(config?.stockOnhandChart),
+      slocMaster: extractChartId(config?.slocMasterChart),
+      msltc: extractChartId(config?.msltcChart),
+      rackMaster: extractChartId(config?.rackMasterChart),
+    },
+    lastSyncAt: config?.lastSyncAt ? config.lastSyncAt.toISOString() : null,
+    lastSyncStatus: config?.lastSyncStatus ?? null,
+    updatedAt: config?.updatedAt ? config.updatedAt.toISOString() : null,
+  };
+}
+
 export async function GET() {
   try {
     const auth = await requireLeaderSpv();
@@ -37,19 +77,7 @@ export async function GET() {
     ]);
 
     return NextResponse.json({
-      config: {
-        id: config?.id ?? null,
-        hasCookie: Boolean(config?.cookieHeader && config.cookieHeader.trim()),
-        cookieMasked: maskSecret(config?.cookieHeader),
-        hasCsrfToken: Boolean(config?.csrfToken && config.csrfToken.trim()),
-        stockOnhandUrl: config?.stockOnhandUrl ?? "",
-        slocMasterUrl: config?.slocMasterUrl ?? "",
-        msltcUrl: config?.msltcUrl ?? "",
-        rackMasterUrl: config?.rackMasterUrl ?? "",
-        lastSyncAt: config?.lastSyncAt ? config.lastSyncAt.toISOString() : null,
-        lastSyncStatus: config?.lastSyncStatus ?? null,
-        updatedAt: config?.updatedAt ? config.updatedAt.toISOString() : null,
-      },
+      config: serializeConfigResponse(config),
       counts,
       canEditConfig: ctx.isAllDivisions,
     });
@@ -93,9 +121,14 @@ export async function PUT(request: NextRequest) {
         orderBy: { updatedAt: "desc" },
       });
 
+      const nextBaseUrl =
+        input.baseUrl !== undefined && input.baseUrl.trim().length > 0
+          ? input.baseUrl.trim().replace(/\/+$/, "")
+          : existing?.baseUrl || DEFAULT_SUPERSET_BASE_URL;
+
       const nextCookie =
         input.cookieHeader !== undefined && input.cookieHeader.length > 0
-          ? input.cookieHeader
+          ? normalizeSupersetCookie(input.cookieHeader)
           : existing?.cookieHeader ?? "";
 
       const nextCsrf =
@@ -104,24 +137,25 @@ export async function PUT(request: NextRequest) {
           : existing?.csrfToken ?? null;
 
       const payload = {
+        baseUrl: nextBaseUrl,
         cookieHeader: nextCookie,
         csrfToken: nextCsrf,
-        stockOnhandUrl:
-          input.stockOnhandUrl !== undefined
-            ? input.stockOnhandUrl || null
-            : existing?.stockOnhandUrl ?? null,
-        slocMasterUrl:
-          input.slocMasterUrl !== undefined
-            ? input.slocMasterUrl || null
-            : existing?.slocMasterUrl ?? null,
-        msltcUrl:
-          input.msltcUrl !== undefined
-            ? input.msltcUrl || null
-            : existing?.msltcUrl ?? null,
-        rackMasterUrl:
-          input.rackMasterUrl !== undefined
-            ? input.rackMasterUrl || null
-            : existing?.rackMasterUrl ?? null,
+        stockOnhandChart:
+          input.stockOnhandChart !== undefined
+            ? input.stockOnhandChart || null
+            : existing?.stockOnhandChart ?? null,
+        slocMasterChart:
+          input.slocMasterChart !== undefined
+            ? input.slocMasterChart || null
+            : existing?.slocMasterChart ?? null,
+        msltcChart:
+          input.msltcChart !== undefined
+            ? input.msltcChart || null
+            : existing?.msltcChart ?? null,
+        rackMasterChart:
+          input.rackMasterChart !== undefined
+            ? input.rackMasterChart || null
+            : existing?.rackMasterChart ?? null,
         updatedBy: ctx.user.id,
       };
 
@@ -141,19 +175,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      config: {
-        id: saved.id,
-        hasCookie: Boolean(saved.cookieHeader && saved.cookieHeader.trim()),
-        cookieMasked: maskSecret(saved.cookieHeader),
-        hasCsrfToken: Boolean(saved.csrfToken && saved.csrfToken.trim()),
-        stockOnhandUrl: saved.stockOnhandUrl ?? "",
-        slocMasterUrl: saved.slocMasterUrl ?? "",
-        msltcUrl: saved.msltcUrl ?? "",
-        rackMasterUrl: saved.rackMasterUrl ?? "",
-        lastSyncAt: saved.lastSyncAt ? saved.lastSyncAt.toISOString() : null,
-        lastSyncStatus: saved.lastSyncStatus ?? null,
-        updatedAt: saved.updatedAt.toISOString(),
-      },
+      config: serializeConfigResponse(saved),
       counts,
       canEditConfig: ctx.isAllDivisions,
     });
@@ -165,4 +187,3 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
-
