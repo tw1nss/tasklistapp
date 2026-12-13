@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertDivisionAccess, requireLeaderSpv } from "@/lib/api-auth";
+import { computeDccSummary } from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 
@@ -30,6 +31,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         id: true,
         title: true,
         description: true,
+        taskType: true,
         divisionId: true,
         priority: true,
         status: true,
@@ -45,6 +47,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         },
         approver: { select: { id: true, name: true, username: true } },
         checklists: { orderBy: { id: "asc" } },
+        dccItems: {
+          orderBy: [{ rackName: "asc" }, { skuNumber: "asc" }],
+        },
       },
     });
 
@@ -93,6 +98,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         proofPaths,
         proofUrls,
         proofUrl: proofUrls[0] ?? null,
+        dccSummary: computeDccSummary(task.dccItems),
       },
       logs: formattedLogs,
     });

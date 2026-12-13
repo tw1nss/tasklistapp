@@ -41,6 +41,7 @@ const TASK_INCLUDE = {
   _count: {
     select: {
       auditLogs: true,
+      dccItems: true,
     },
   },
 };

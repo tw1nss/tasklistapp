@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { computeDccSummary } from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 
@@ -33,6 +34,9 @@ const MY_TASK_INCLUDE = {
   },
   checklists: {
     orderBy: { id: "asc" as const },
+  },
+  dccItems: {
+    orderBy: [{ rackName: "asc" as const }, { skuNumber: "asc" as const }],
   },
 };
 
@@ -77,6 +81,7 @@ export async function GET() {
         proofPaths,
         proofUrls,
         proofUrl: proofUrls[0] ?? null,
+        dccSummary: computeDccSummary(task.dccItems),
       };
     });
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaderSpv, resolveDivisionScope } from "@/lib/api-auth";
+import { computeDccSummary } from "@/lib/dcc-filters";
 import { getWibDayRange } from "@/lib/date-time";
 import { prisma } from "@/lib/prisma";
 import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
@@ -64,6 +65,9 @@ export async function GET(request: NextRequest) {
             select: { id: true, name: true, username: true, role: true },
           },
           checklists: { orderBy: { id: "asc" } },
+          dccItems: {
+            orderBy: [{ rackName: "asc" }, { skuNumber: "asc" }],
+          },
         },
       }),
       prisma.task.findMany({
@@ -78,6 +82,9 @@ export async function GET(request: NextRequest) {
             select: { id: true, name: true, username: true, role: true },
           },
           checklists: { orderBy: { id: "asc" } },
+          dccItems: {
+            orderBy: [{ rackName: "asc" }, { skuNumber: "asc" }],
+          },
         },
       }),
       prisma.user.findMany({
@@ -210,6 +217,7 @@ export async function GET(request: NextRequest) {
         proofPaths,
         proofUrls,
         proofUrl: proofUrls[0] ?? null,
+        dccSummary: computeDccSummary(task.dccItems),
       };
     });
 
@@ -222,6 +230,7 @@ export async function GET(request: NextRequest) {
         proofPaths,
         proofUrls,
         proofUrl: proofUrls[0] ?? null,
+        dccSummary: computeDccSummary(task.dccItems),
       };
     });
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseJsonBody, requireAuthenticatedUser } from "@/lib/api-auth";
+import { computeDccSummary } from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 import { staffTaskActionSchema } from "@/lib/validations";
@@ -38,6 +39,9 @@ const MY_TASK_INCLUDE = {
   },
   checklists: {
     orderBy: { id: "asc" as const },
+  },
+  dccItems: {
+    orderBy: [{ rackName: "asc" as const }, { skuNumber: "asc" as const }],
   },
 };
 
@@ -78,6 +82,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       include: {
         checklists: {
           orderBy: { id: "asc" },
+        },
+        dccItems: {
+          orderBy: [{ rackName: "asc" }, { skuNumber: "asc" }],
         },
       },
     });
@@ -159,6 +166,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           ...updated,
           isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
           ...formatTaskProofFields(updated.proofPhotoPath),
+          dccSummary: computeDccSummary(updated.dccItems),
         },
       });
     }
@@ -210,6 +218,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           ...updated,
           isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
           ...formatTaskProofFields(updated.proofPhotoPath),
+          dccSummary: computeDccSummary(updated.dccItems),
         },
       });
     }
@@ -253,6 +262,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           ...updated,
           isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
           ...formatTaskProofFields(updated.proofPhotoPath),
+          dccSummary: computeDccSummary(updated.dccItems),
         },
       });
     }
@@ -291,6 +301,21 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         },
         { status: 400 }
       );
+    }
+
+    // Validasi ketat DCC: wajib semua DccTaskItem sudah diisi Qty Fisik (Actual)
+    if (existing.taskType === "DCC") {
+      const uncountedDccItems = existing.dccItems.filter(
+        (item) => !item.isCounted || item.actualQty === null
+      );
+      if (uncountedDccItems.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Masih ada ${uncountedDccItems.length} item DCC yang belum diisi Qty Fisiknya.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const nextStaffNotes =
@@ -334,9 +359,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       task: {
         ...updated,
         isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
-        proofUrl: updated.proofPhotoPath
-          ? `/api/proofs/${updated.proofPhotoPath}`
-          : null,
+        ...formatTaskProofFields(updated.proofPhotoPath),
+        dccSummary: computeDccSummary(updated.dccItems),
       },
     });
   } catch (error) {

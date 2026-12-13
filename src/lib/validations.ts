@@ -289,3 +289,115 @@ export const reviewTaskSchema = z.discriminatedUnion("decision", [
   }),
 ]);
 
+const optionalSupersetUrlSchema = z
+  .string()
+  .trim()
+  .max(2000, "URL maksimal 2000 karakter")
+  .refine(
+    (val) =>
+      val === "" ||
+      val.startsWith("http://") ||
+      val.startsWith("https://"),
+    { message: "URL Superset harus diawali http:// atau https://" }
+  )
+  .nullable()
+  .optional();
+
+export const updateSupersetConfigSchema = z.object({
+  cookieHeader: z.string().trim().max(16000, "Cookie terlalu panjang").optional(),
+  csrfToken: z.string().trim().max(2000, "CSRF token terlalu panjang").nullable().optional(),
+  stockOnhandUrl: optionalSupersetUrlSchema,
+  slocMasterUrl: optionalSupersetUrlSchema,
+  msltcUrl: optionalSupersetUrlSchema,
+  rackMasterUrl: optionalSupersetUrlSchema,
+});
+
+export const dccSyncRequestSchema = z.object({
+  target: z
+    .enum(["all", "stockOnhand", "slocMaster", "msltc", "rackMaster"])
+    .optional()
+    .default("all"),
+});
+
+export const dccFilterInputSchema = z.object({
+  q: z.string().trim().optional(),
+  locationName: z.string().trim().optional(),
+  rackName: z.string().trim().optional(),
+  zone: z.string().trim().optional(),
+  inventoryStatus: z.string().trim().optional(),
+  qtyOp: z
+    .enum(["", "eq", "gt", "gte", "lt", "lte", "between"])
+    .optional(),
+  qtyVal: z.union([z.number(), z.string()]).nullable().optional(),
+  qtyMin: z.union([z.number(), z.string()]).nullable().optional(),
+  qtyMax: z.union([z.number(), z.string()]).nullable().optional(),
+  sloc: z.string().trim().optional(),
+  msltc: z.string().trim().optional(),
+});
+
+export const createDccTasksSchema = z
+  .object({
+    source: z.enum(["selected", "filtered"]),
+    stockOnhandIds: z.array(z.string().trim().min(1)).max(200).optional(),
+    filters: dccFilterInputSchema.optional(),
+    mode: z.enum(["SINGLE", "SPLIT_BY_RACK"]),
+    divisionId: z
+      .string({ required_error: "Divisi wajib dipilih" })
+      .trim()
+      .min(1, "Divisi wajib dipilih"),
+    assignedTo: z.string().trim().optional(),
+    assigneeIds: z.array(z.string().trim().min(1)).max(50).optional(),
+    title: z.string().trim().max(180).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    priority: taskPrioritySchema,
+    dueAt: z
+      .string({ required_error: "Deadline wajib diisi" })
+      .refine((value) => !Number.isNaN(Date.parse(value)), {
+        message: "Format deadline tidak valid",
+      }),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.source === "selected" &&
+      (!data.stockOnhandIds || data.stockOnhandIds.length === 0)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["stockOnhandIds"],
+        message: "Pilih minimal 1 baris Stock Onhand terlebih dahulu",
+      });
+    }
+
+    const hasSinglePic = Boolean(data.assignedTo && data.assignedTo.trim());
+    const hasMultiPics = Boolean(data.assigneeIds && data.assigneeIds.length > 0);
+    if (!hasSinglePic && !hasMultiPics) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["assignedTo"],
+        message: "Pilih minimal 1 PIC Staff untuk tugas DCC",
+      });
+    }
+  });
+
+export const updateDccItemsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1),
+        actualQty: z
+          .number({ invalid_type_error: "Qty fisik harus berupa angka" })
+          .finite("Qty fisik tidak valid")
+          .min(0, "Qty fisik tidak boleh negatif")
+          .nullable(),
+        itemNotes: z
+          .string()
+          .trim()
+          .max(500, "Catatan item maksimal 500 karakter")
+          .nullable()
+          .optional(),
+      })
+    )
+    .min(1, "Minimal 1 item DCC harus dikirim")
+    .max(200, "Maksimal 200 item per permintaan"),
+});
+

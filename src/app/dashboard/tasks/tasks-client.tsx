@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
+  Boxes,
   CalendarClock,
   CheckCircle2,
   CheckSquare,
@@ -44,6 +46,7 @@ interface TaskItem {
   id: string;
   title: string;
   description: string | null;
+  taskType?: "GENERAL" | "DCC";
   divisionId: string;
   assignedTo: string;
   priority: "LOW" | "MEDIUM" | "HIGH";
@@ -66,6 +69,10 @@ interface TaskItem {
   };
   template: { id: string; title: string; scheduleType: string } | null;
   checklists: { id: string; label: string; isChecked: boolean }[];
+  _count?: {
+    auditLogs: number;
+    dccItems?: number;
+  };
 }
 
 interface TasksClientProps {
@@ -424,14 +431,24 @@ export function TasksClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Buat Tugas Ad-Hoc</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/dashboard/dcc/stock-onhand"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
+          >
+            <Boxes className="h-4 w-4" />
+            <span>Add Tugas DCC</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Buat Tugas Ad-Hoc</span>
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -577,6 +594,15 @@ export function TasksClient({
                               </p>
                             )}
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
+                              {task.taskType === "DCC" && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-teal-600 px-2 py-0.5 font-bold text-white">
+                                  <Boxes className="h-3 w-3" />
+                                  DCC
+                                  {task._count?.dccItems
+                                    ? ` • ${task._count.dccItems} SKU`
+                                    : ""}
+                                </span>
+                              )}
                               {task.template && (
                                 <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700">
                                   <Repeat className="h-3 w-3" />

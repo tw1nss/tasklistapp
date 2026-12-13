@@ -14,6 +14,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRightLeft,
+  Boxes,
   Camera,
   CheckCircle2,
   CheckSquare,
@@ -26,6 +27,7 @@ import {
   Play,
   RefreshCw,
   Repeat,
+  Save,
   Send,
   Square,
   Trash2,
@@ -47,10 +49,36 @@ interface MyTaskChecklist {
   isChecked: boolean;
 }
 
+interface MyDccTaskItem {
+  id: string;
+  locationName: string;
+  productId: string;
+  skuNumber: string;
+  productName: string;
+  rackName: string;
+  inventoryStatus: string;
+  systemQty: number;
+  actualQty: number | null;
+  varianceQty: number | null;
+  itemNotes: string | null;
+  isCounted: boolean;
+}
+
+interface MyDccSummary {
+  totalItems: number;
+  countedItems: number;
+  matchedItems: number;
+  varianceItems: number;
+  totalSystemQty: number;
+  totalActualQty: number;
+  totalVarianceQty: number;
+}
+
 interface MyTaskItem {
   id: string;
   title: string;
   description: string | null;
+  taskType?: "GENERAL" | "DCC";
   divisionId: string;
   assignedTo: string;
   priority: "LOW" | "MEDIUM" | "HIGH";
@@ -76,6 +104,8 @@ interface MyTaskItem {
   approver: { id: string; name: string } | null;
   template: { id: string; title: string; scheduleType: string } | null;
   checklists: MyTaskChecklist[];
+  dccItems?: MyDccTaskItem[];
+  dccSummary?: MyDccSummary;
 }
 
 interface ColleagueOption {
@@ -219,6 +249,14 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
   const [modalError, setModalError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  // DCC Physical Count Drafts inside Completion Modal
+  const [dccDrafts, setDccDrafts] = useState<
+    Record<string, { actualQty: string; itemNotes: string }>
+  >({});
+  const [dccDirty, setDccDirty] = useState(false);
+  const [isSavingDcc, setIsSavingDcc] = useState(false);
+  const [dccSavedMsg, setDccSavedMsg] = useState<string | null>(null);
 
   // Blocker Modal
   const [blockingTask, setBlockingTask] = useState<MyTaskItem | null>(null);
@@ -408,7 +446,197 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
     setCompletionNotes(task.staffNotes || "");
     setUploadMetaText(null);
     setModalError(null);
+    setDccSavedMsg(null);
+    setDccDirty(false);
+    if (task.taskType === "DCC" && task.dccItems) {
+      const nextDrafts: Record<
+        string,
+        { actualQty: string; itemNotes: string }
+      > = {};
+      for (const item of task.dccItems) {
+        nextDrafts[item.id] = {
+          actualQty:
+            item.actualQty !== null && item.actualQty !== undefined
+              ? String(item.actualQty)
+              : "",
+          itemNotes: item.itemNotes || "",
+        };
+      }
+      setDccDrafts(nextDrafts);
+    } else {
+      setDccDrafts({});
+    }
   }
+
+  function updateDccDraft(
+    itemId: string,
+    field: "actualQty" | "itemNotes",
+    value: string
+  ) {
+    setDccDrafts((prev) => ({
+      ...prev,
+      [itemId]: {
+        actualQty: prev[itemId]?.actualQty ?? "",
+        itemNotes: prev[itemId]?.itemNotes ?? "",
+        [field]: value,
+      },
+    }));
+    setDccDirty(true);
+    setDccSavedMsg(null);
+  }
+
+  function buildDccItemsPayload(task: MyTaskItem): {
+    ok: true;
+    items: { id: string; actualQty: number | null; itemNotes: string | null }[];
+    uncountedCount: number;
+  } | { ok: false; error: string } {
+    const dccItems = task.dccItems ?? [];
+    const payloadItems: {
+      id: string;
+      actualQty: number | null;
+      itemNotes: string | null;
+    }[] = [];
+    let uncountedCount = 0;
+
+    for (const item of dccItems) {
+      const draft = dccDrafts[item.id];
+      const rawQty = (draft?.actualQty ?? "").trim();
+      const rawNotes = (draft?.itemNotes ?? "").trim();
+
+      if (rawQty === "") {
+        uncountedCount += 1;
+        payloadItems.push({
+          id: item.id,
+          actualQty: null,
+          itemNotes: rawNotes || null,
+        });
+      } else {
+        const parsedNum = Number(rawQty);
+        if (!Number.isFinite(parsedNum) || parsedNum < 0) {
+          return {
+            ok: false,
+            error: `Qty Fisik untuk SKU ${item.skuNumber} (${item.rackName}) harus berupa angka >= 0.`,
+          };
+        }
+        payloadItems.push({
+          id: item.id,
+          actualQty: parsedNum,
+          itemNotes: rawNotes || null,
+        });
+      }
+    }
+
+    return { ok: true, items: payloadItems, uncountedCount };
+  }
+
+  async function saveDccProgress(
+    task: MyTaskItem,
+    silentToast = false
+  ): Promise<boolean> {
+    if (task.taskType !== "DCC" || !task.dccItems || task.dccItems.length === 0) {
+      return true;
+    }
+
+    const built = buildDccItemsPayload(task);
+    if (!built.ok) {
+      setModalError(built.error);
+      return false;
+    }
+
+    setModalError(null);
+    setIsSavingDcc(true);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}/dcc-items`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: built.items }),
+      });
+      if (handleUnauthorizedResponse(res)) return false;
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setModalError(data?.error || "Gagal menyimpan progres hitungan DCC.");
+        return false;
+      }
+
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === task.id
+            ? {
+                ...t,
+                dccItems: data.dccItems,
+                dccSummary: data.dccSummary,
+              }
+            : t
+        )
+      );
+      setDccDirty(false);
+      const summary: MyDccSummary | undefined = data.dccSummary;
+      const msg = summary
+        ? `Progres DCC tersimpan (${summary.countedItems}/${summary.totalItems} SKU dihitung, ${summary.varianceItems} selisih).`
+        : "Progres hitungan fisik DCC tersimpan.";
+      setDccSavedMsg(msg);
+      if (!silentToast) {
+        showToast("success", msg);
+      }
+      return true;
+    } catch {
+      setModalError("Koneksi terputus saat menyimpan hitungan DCC.");
+      return false;
+    } finally {
+      setIsSavingDcc(false);
+    }
+  }
+
+  // Ringkasan real-time draft DCC untuk modal yang sedang terbuka
+  const completingDccStats = useMemo(() => {
+    if (
+      !completingTask ||
+      completingTask.taskType !== "DCC" ||
+      !completingTask.dccItems
+    ) {
+      return null;
+    }
+
+    const groupedMap = new Map<string, MyDccTaskItem[]>();
+    let counted = 0;
+    let matched = 0;
+    let variance = 0;
+    let invalid = 0;
+
+    for (const item of completingTask.dccItems) {
+      const rackKey = item.rackName?.trim() || "(Tanpa Rack)";
+      const list = groupedMap.get(rackKey) ?? [];
+      list.push(item);
+      groupedMap.set(rackKey, list);
+
+      const raw = (dccDrafts[item.id]?.actualQty ?? "").trim();
+      if (raw !== "") {
+        const num = Number(raw);
+        if (!Number.isFinite(num) || num < 0) {
+          invalid += 1;
+        } else {
+          counted += 1;
+          const diff = Math.round((num - item.systemQty) * 1000) / 1000;
+          if (Math.abs(diff) < 0.0001) {
+            matched += 1;
+          } else {
+            variance += 1;
+          }
+        }
+      }
+    }
+
+    return {
+      total: completingTask.dccItems.length,
+      counted,
+      uncounted: completingTask.dccItems.length - counted,
+      matched,
+      variance,
+      invalid,
+      groups: Array.from(groupedMap.entries()),
+    };
+  }, [completingTask, dccDrafts]);
 
   async function handleToggleChecklist(
     taskId: string,
@@ -599,6 +827,24 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
     if (!completingTask) return;
     setModalError(null);
 
+    if (
+      completingTask.taskType === "DCC" &&
+      completingTask.dccItems &&
+      completingTask.dccItems.length > 0
+    ) {
+      const built = buildDccItemsPayload(completingTask);
+      if (!built.ok) {
+        setModalError(built.error);
+        return;
+      }
+      if (built.uncountedCount > 0) {
+        setModalError(
+          `Masih ada ${built.uncountedCount} SKU DCC yang belum diisi Qty Fisiknya.`
+        );
+        return;
+      }
+    }
+
     const uncheckedCount = completingTask.checklists.filter(
       (c) => !c.isChecked
     ).length;
@@ -618,6 +864,24 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
     setIsSubmittingReview(true);
     try {
+      // Pastikan seluruh hitungan fisik DCC tersimpan ke server sebelum SUBMIT_REVIEW
+      const needsDccSave =
+        completingTask.taskType === "DCC" &&
+        completingTask.dccItems &&
+        completingTask.dccItems.length > 0 &&
+        (dccDirty ||
+          completingTask.dccItems.some(
+            (item) => !item.isCounted || item.actualQty === null
+          ));
+
+      if (needsDccSave) {
+        const savedOk = await saveDccProgress(completingTask, true);
+        if (!savedOk) {
+          setIsSubmittingReview(false);
+          return;
+        }
+      }
+
       const res = await fetch(`/api/my-tasks/${completingTask.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -976,6 +1240,12 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 >
                   {/* Badges Bar */}
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {task.taskType === "DCC" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-teal-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                        <Boxes className="h-3 w-3" />
+                        DCC
+                      </span>
+                    )}
                     <span
                       className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${PRIORITY_STYLES[task.priority]}`}
                     >
@@ -1024,8 +1294,37 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                     </span>
                   </div>
 
-                  {/* Checklist & Proof Indicator */}
+                  {/* Checklist, DCC & Proof Indicator */}
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    {task.taskType === "DCC" && task.dccSummary && (
+                      <>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
+                            task.dccSummary.totalItems > 0 &&
+                            task.dccSummary.countedItems ===
+                              task.dccSummary.totalItems
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-teal-50 text-teal-800"
+                          }`}
+                        >
+                          <Boxes className="h-3.5 w-3.5" />
+                          Hitung Fisik: {task.dccSummary.countedItems}/
+                          {task.dccSummary.totalItems} SKU
+                        </span>
+                        {task.dccSummary.countedItems > 0 && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${
+                              task.dccSummary.varianceItems > 0
+                                ? "bg-amber-50 text-amber-800"
+                                : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            Match: {task.dccSummary.matchedItems} • Selisih:{" "}
+                            {task.dccSummary.varianceItems}
+                          </span>
+                        )}
+                      </>
+                    )}
                     {task.checklists.length > 0 && (
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
@@ -1171,9 +1470,13 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                           >
                             <Camera className="h-4 w-4" />
                             <span>
-                              {task.status === "REVISION"
-                                ? "Perbaiki & Kirim Ulang Bukti"
-                                : "Checklist, Foto & Selesaikan"}
+                              {task.taskType === "DCC"
+                                ? task.status === "REVISION"
+                                  ? "Perbaiki Hitungan DCC & Kirim Ulang"
+                                  : "Hitung Fisik DCC, Foto & Selesaikan"
+                                : task.status === "REVISION"
+                                  ? "Perbaiki & Kirim Ulang Bukti"
+                                  : "Checklist, Foto & Selesaikan"}
                             </span>
                           </button>
                         )}
@@ -1256,6 +1559,217 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             )}
 
             <form onSubmit={handleSubmitReview} className="mt-4 space-y-5">
+              {/* 0. Daftar Hitung Fisik DCC (dikelompokkan per Rack) */}
+              {completingTask.taskType === "DCC" && completingDccStats && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5">
+                    <div>
+                      <h3 className="flex items-center gap-1.5 text-sm font-bold text-teal-950">
+                        <Boxes className="h-4 w-4 text-teal-700" />
+                        <span>Hitung Fisik DCC (Wajib Semua SKU)</span>
+                      </h3>
+                      <p className="mt-0.5 text-xs font-medium text-teal-800">
+                        Terhitung:{" "}
+                        <strong>
+                          {completingDccStats.counted}/{completingDccStats.total}
+                        </strong>{" "}
+                        • Match:{" "}
+                        <strong className="text-emerald-700">
+                          {completingDccStats.matched}
+                        </strong>{" "}
+                        • Selisih:{" "}
+                        <strong className="text-red-700">
+                          {completingDccStats.variance}
+                        </strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSavingDcc || isSubmittingReview}
+                      onClick={() => void saveDccProgress(completingTask, false)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
+                    >
+                      {isSavingDcc ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4" />
+                      )}
+                      <span>Simpan Progres</span>
+                    </button>
+                  </div>
+
+                  {dccSavedMsg && (
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{dccSavedMsg}</span>
+                    </p>
+                  )}
+
+                  <div className="space-y-3.5">
+                    {completingDccStats.groups.map(([rackName, rackItems]) => {
+                      const rackCounted = rackItems.filter((item) => {
+                        const raw = (dccDrafts[item.id]?.actualQty ?? "").trim();
+                        const num = Number(raw);
+                        return raw !== "" && Number.isFinite(num) && num >= 0;
+                      }).length;
+
+                      return (
+                        <div
+                          key={rackName}
+                          className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
+                        >
+                          <div className="flex items-center justify-between gap-2 bg-slate-900 px-3.5 py-2.5 text-white">
+                            <span className="font-mono text-sm font-bold tracking-wide">
+                              RACK: {rackName}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                rackCounted === rackItems.length
+                                  ? "bg-emerald-500 text-white"
+                                  : "bg-white/20 text-white"
+                              }`}
+                            >
+                              {rackCounted}/{rackItems.length} SKU
+                            </span>
+                          </div>
+
+                          <div className="divide-y divide-slate-200 bg-white">
+                            {rackItems.map((item) => {
+                              const draft = dccDrafts[item.id] ?? {
+                                actualQty: "",
+                                itemNotes: "",
+                              };
+                              const rawQty = draft.actualQty.trim();
+                              const parsedQty =
+                                rawQty === "" ? null : Number(rawQty);
+                              const isValidQty =
+                                parsedQty !== null &&
+                                Number.isFinite(parsedQty) &&
+                                parsedQty >= 0;
+                              const varianceVal = isValidQty
+                                ? Math.round(
+                                    (parsedQty - item.systemQty) * 1000
+                                  ) / 1000
+                                : null;
+                              const isMatch =
+                                varianceVal !== null &&
+                                Math.abs(varianceVal) < 0.0001;
+
+                              return (
+                                <div key={item.id} className="space-y-2.5 p-3.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-mono text-xs font-bold text-slate-900">
+                                          {item.skuNumber}
+                                        </span>
+                                        <span
+                                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                            item.inventoryStatus.toLowerCase() ===
+                                            "available"
+                                              ? "bg-emerald-50 text-emerald-700"
+                                              : "bg-amber-50 text-amber-800"
+                                          }`}
+                                        >
+                                          {item.inventoryStatus}
+                                        </span>
+                                      </div>
+                                      <p className="mt-0.5 text-sm font-semibold leading-snug text-slate-800">
+                                        {item.productName || "-"}
+                                      </p>
+                                    </div>
+
+                                    <div className="shrink-0 rounded-xl bg-slate-100 px-3 py-1.5 text-right">
+                                      <p className="text-[10px] font-bold uppercase text-slate-500">
+                                        System Qty
+                                      </p>
+                                      <p className="font-mono text-base font-extrabold text-slate-900">
+                                        {item.systemQty.toLocaleString("id-ID")}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <div>
+                                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                                        Qty Fisik (Actual) *
+                                      </label>
+                                      <input
+                                        type="number"
+                                        inputMode="decimal"
+                                        step="any"
+                                        min="0"
+                                        value={draft.actualQty}
+                                        onChange={(e) =>
+                                          updateDccDraft(
+                                            item.id,
+                                            "actualQty",
+                                            e.target.value
+                                          )
+                                        }
+                                        disabled={
+                                          isSavingDcc || isSubmittingReview
+                                        }
+                                        placeholder="Masukkan qty fisik..."
+                                        className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-base font-bold text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                                      />
+                                    </div>
+
+                                    <div className="flex flex-col justify-end">
+                                      <div
+                                        className={`flex min-h-[46px] items-center justify-between rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                                          varianceVal === null
+                                            ? "border-slate-200 bg-slate-50 text-slate-500"
+                                            : isMatch
+                                              ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                              : varianceVal > 0
+                                                ? "border-amber-300 bg-amber-50 text-amber-900"
+                                                : "border-red-300 bg-red-50 text-red-800"
+                                        }`}
+                                      >
+                                        <span>Selisih:</span>
+                                        <span className="font-mono text-sm">
+                                          {varianceVal === null
+                                            ? rawQty !== ""
+                                              ? "Angka tidak valid"
+                                              : "Belum diisi"
+                                            : isMatch
+                                              ? "Match (0)"
+                                              : varianceVal > 0
+                                                ? `+${varianceVal.toLocaleString("id-ID")}`
+                                                : varianceVal.toLocaleString(
+                                                    "id-ID"
+                                                  )}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <input
+                                    type="text"
+                                    value={draft.itemNotes}
+                                    onChange={(e) =>
+                                      updateDccDraft(
+                                        item.id,
+                                        "itemNotes",
+                                        e.target.value
+                                      )
+                                    }
+                                    disabled={isSavingDcc || isSubmittingReview}
+                                    placeholder="Catatan singkat item (opsional: rusak / expired / selisih)"
+                                    className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* 1. Sub-Checklist */}
               {completingTask.checklists.length > 0 && (
                 <div>
@@ -1456,33 +1970,72 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               </div>
 
               {/* Submit Button */}
-              <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setCompletingTaskId(null)}
-                  disabled={isSubmittingReview || isUploadingProof}
-                  className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Tutup
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    isSubmittingReview ||
-                    isUploadingProof ||
-                    getTaskProofList(completingTask).length === 0 ||
-                    completingTask.checklists.some((c) => !c.isChecked)
-                  }
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isSubmittingReview ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                  <span>Kirim untuk Review SPV</span>
-                </button>
-              </div>
+              {(() => {
+                const missingProof =
+                  getTaskProofList(completingTask).length === 0;
+                const missingChecklist = completingTask.checklists.some(
+                  (c) => !c.isChecked
+                );
+                const missingDcc =
+                  completingTask.taskType === "DCC" &&
+                  completingDccStats !== null &&
+                  (completingDccStats.uncounted > 0 ||
+                    completingDccStats.invalid > 0);
+
+                return (
+                  <div className="space-y-2 pt-1">
+                    {(missingDcc || missingChecklist || missingProof) && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                        Syarat sebelum kirim review:{" "}
+                        {[
+                          missingDcc && completingDccStats
+                            ? `sisa ${completingDccStats.uncounted} SKU DCC belum diisi`
+                            : null,
+                          missingChecklist
+                            ? "semua sub-checklist harus dicentang"
+                            : null,
+                          missingProof
+                            ? "wajib unggah minimal 1 foto bukti"
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
+                      </div>
+                    )}
+                    <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setCompletingTaskId(null)}
+                        disabled={
+                          isSubmittingReview || isUploadingProof || isSavingDcc
+                        }
+                        className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={
+                          isSubmittingReview ||
+                          isUploadingProof ||
+                          isSavingDcc ||
+                          missingProof ||
+                          missingChecklist ||
+                          missingDcc
+                        }
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isSubmittingReview ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Send className="h-4 w-4" />
+                        )}
+                        <span>Kirim untuk Review SPV</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </form>
           </div>
         </div>

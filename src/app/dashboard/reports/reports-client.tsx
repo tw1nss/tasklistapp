@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
+  Boxes,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -118,6 +119,7 @@ export function ReportsClient({
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingDcc, setIsExportingDcc] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [auditTaskId, setAuditTaskId] = useState<string | null>(null);
 
@@ -205,6 +207,44 @@ export function ReportsClient({
     }
   }
 
+  async function handleExportDccCsv() {
+    setError(null);
+    setIsExportingDcc(true);
+    try {
+      const res = await fetch(
+        `/api/reports/dcc-export?${buildQueryString()}`,
+        {
+          cache: "no-store",
+        }
+      );
+      if (handleUnauthorizedResponse(res)) return;
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(
+          errJson?.error || "Gagal mengunduh file Detail Hasil DCC (CSV)."
+        );
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `detail-hasil-dcc-${startDate}_sd_${endDate}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengekspor Detail Hasil DCC."
+      );
+    } finally {
+      setIsExportingDcc(false);
+    }
+  }
+
   const summary = report?.summary;
 
   return (
@@ -220,19 +260,39 @@ export function ReportsClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleExportCsv()}
-          disabled={isExporting || isLoading}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
-        >
-          {isExporting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Download className="h-4 w-4" />
-          )}
-          <span>{isExporting ? "Menyiapkan CSV..." : "Export CSV"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void handleExportDccCsv()}
+            disabled={isExportingDcc || isExporting || isLoading}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
+          >
+            {isExportingDcc ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Boxes className="h-4 w-4" />
+            )}
+            <span>
+              {isExportingDcc
+                ? "Menyiapkan CSV DCC..."
+                : "Export Detail Hasil DCC (CSV)"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            disabled={isExporting || isExportingDcc || isLoading}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+          >
+            {isExporting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            <span>{isExporting ? "Menyiapkan CSV..." : "Export CSV"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar */}

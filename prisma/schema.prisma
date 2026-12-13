@@ -65,6 +65,7 @@ model Task {
   template       TaskTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
   title          String
   description    String?
+  taskType       String          @default("GENERAL") // "GENERAL" | "DCC"
   divisionId     String
   division       Division        @relation(fields: [divisionId], references: [id])
   assignedTo     String
@@ -85,12 +86,36 @@ model Task {
   updatedAt      DateTime        @updatedAt
   checklists     TaskChecklist[]
   auditLogs      TaskAuditLog[]
+  dccItems       DccTaskItem[]
 
   @@index([divisionId])
   @@index([assignedTo])
   @@index([status])
   @@index([dueAt])
   @@index([templateId])
+  @@index([taskType])
+}
+
+model DccTaskItem {
+  id              String   @id @default(uuid())
+  taskId          String
+  task            Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  locationName    String
+  productId       String
+  skuNumber       String
+  productName     String
+  rackName        String
+  inventoryStatus String
+  systemQty       Float
+  actualQty       Float?
+  varianceQty     Float?
+  itemNotes       String?
+  isCounted       Boolean  @default(false)
+  updatedAt       DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([rackName])
+  @@index([skuNumber])
 }
 
 model TaskChecklist {
@@ -118,5 +143,85 @@ model TaskAuditLog {
   @@index([taskId])
   @@index([actorId])
   @@index([createdAt])
+}
+
+model SupersetConfig {
+  id             String    @id @default(uuid())
+  cookieHeader   String    @default("")
+  csrfToken      String?
+  stockOnhandUrl String?
+  slocMasterUrl  String?
+  msltcUrl       String?
+  rackMasterUrl  String?
+  lastSyncAt     DateTime?
+  lastSyncStatus String?
+  updatedBy      String?
+  updatedAt      DateTime  @updatedAt
+}
+
+model StockOnhand {
+  id              String   @id @default(uuid())
+  locationName    String
+  productId       String
+  skuNumber       String
+  productName     String
+  inventoryStatus String
+  rackName        String
+  qty             Float    @default(0)
+  sloc            String?
+  rawJson         String   @default("{}")
+  syncedAt        DateTime @default(now())
+
+  @@index([skuNumber])
+  @@index([rackName])
+  @@index([locationName])
+  @@index([inventoryStatus])
+  @@index([qty])
+  @@index([sloc])
+}
+
+model SlocMaster {
+  id           String   @id @default(uuid())
+  slocCode     String
+  slocName     String?
+  locationName String?
+  category     String?
+  rawJson      String   @default("{}")
+  syncedAt     DateTime @default(now())
+
+  @@index([slocCode])
+}
+
+model MsltcItem {
+  id            String   @id @default(uuid())
+  skuNumber     String
+  productName   String?
+  locationName  String?
+  rackName      String?
+  expiredDate   String?
+  remainingDays Int?
+  statusMsltc   String?
+  qty           Float    @default(0)
+  rawJson       String   @default("{}")
+  syncedAt      DateTime @default(now())
+
+  @@index([skuNumber])
+  @@index([rackName])
+}
+
+model RackMaster {
+  id           String   @id @default(uuid())
+  rackName     String
+  zone         String?
+  aisle        String?
+  level        String?
+  locationName String?
+  slocCode     String?
+  rawJson      String   @default("{}")
+  syncedAt     DateTime @default(now())
+
+  @@index([rackName])
+  @@index([zone])
+  @@index([slocCode])
 }
 

@@ -8,9 +8,12 @@ import {
   Building2,
   ClipboardCheck,
   ClipboardList,
+  Database,
   LayoutDashboard,
   Menu,
+  PackageSearch,
   Repeat,
+  Settings2,
   ShieldCheck,
   Users,
   X,
@@ -52,6 +55,24 @@ const NAV_ITEMS: NavItem[] = [
     allDivisionsOnly: true,
   },
   { label: "Rekap", href: "/dashboard/reports", icon: BarChart3 },
+];
+
+const DCC_NAV_ITEMS: NavItem[] = [
+  {
+    label: "Stock Update Onhand",
+    href: "/dashboard/dcc/stock-onhand",
+    icon: PackageSearch,
+  },
+  {
+    label: "Master Data DCC",
+    href: "/dashboard/dcc/masters",
+    icon: Database,
+  },
+  {
+    label: "Pengaturan Superset",
+    href: "/dashboard/dcc/settings",
+    icon: Settings2,
+  },
 ];
 
 export function DashboardShell({ user, children }: DashboardShellProps) {
@@ -101,6 +122,9 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <p className="px-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          Operasional
+        </p>
         {visibleItems.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
@@ -125,6 +149,38 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             </Link>
           );
         })}
+
+        <div className="pt-4">
+          <p className="px-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            DCC / Inventory
+          </p>
+          <div className="space-y-1">
+            {DCC_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                    active
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? "text-emerald-600" : "text-slate-400"
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
       </nav>
 
       <div className="border-t border-slate-200 p-4">

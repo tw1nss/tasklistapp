@@ -3,12 +3,18 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
+  Boxes,
   CheckCircle2,
   Clock,
   History,
   Loader2,
   X,
 } from "lucide-react";
+import {
+  DccComparisonTable,
+  type DccComparisonItem,
+  type DccComparisonSummary,
+} from "@/components/dcc-comparison-table";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import { formatRoleLabel } from "@/lib/constants";
 
@@ -30,6 +36,7 @@ interface AuditLogEntry {
 interface AuditTaskSummary {
   id: string;
   title: string;
+  taskType?: "GENERAL" | "DCC";
   status: string;
   priority: string;
   dueAt: string;
@@ -41,6 +48,8 @@ interface AuditTaskSummary {
   assignee: { id: string; name: string; username: string };
   approver: { id: string; name: string } | null;
   checklists: { id: string; label: string; isChecked: boolean }[];
+  dccItems?: DccComparisonItem[];
+  dccSummary?: DccComparisonSummary;
 }
 
 interface TaskAuditDrawerProps {
@@ -210,9 +219,17 @@ export function TaskAuditDrawer({ taskId, onClose }: TaskAuditDrawerProps) {
                     <span className="text-xs font-semibold text-slate-500">
                       {task.division.name} • PIC: {task.assignee.name}
                     </span>
-                    <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-800">
-                      {task.status}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {task.taskType === "DCC" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                          <Boxes className="h-3 w-3" />
+                          DCC
+                        </span>
+                      )}
+                      <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-800">
+                        {task.status}
+                      </span>
+                    </div>
                   </div>
                   <h3 className="mt-1.5 text-base font-bold text-slate-900">
                     {task.title}
@@ -221,6 +238,17 @@ export function TaskAuditDrawer({ taskId, onClose }: TaskAuditDrawerProps) {
                     <Clock className="h-3.5 w-3.5" />
                     Deadline: {formatDateTime(task.dueAt)}
                   </p>
+                  {task.taskType === "DCC" &&
+                    task.dccItems &&
+                    task.dccItems.length > 0 && (
+                      <div className="mt-3 border-t border-slate-200 pt-3">
+                        <DccComparisonTable
+                          items={task.dccItems}
+                          summary={task.dccSummary}
+                          compact
+                        />
+                      </div>
+                    )}
                   {task.checklists.length > 0 && (
                     <div className="mt-3 space-y-1 border-t border-slate-200 pt-2.5">
                       <p className="text-xs font-semibold text-slate-700">

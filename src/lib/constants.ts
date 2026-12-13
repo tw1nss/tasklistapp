@@ -62,6 +62,10 @@ export const AUDIT_ACTIONS = [
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 export const MAX_PROOF_PHOTOS_PER_TASK = 5;
+export const MAX_DCC_ITEMS_PER_BATCH = 200;
+
+export const TASK_TYPES = ["GENERAL", "DCC"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
 
 export interface SessionPayload {
   userId: string;

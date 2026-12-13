@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   AlertTriangle,
+  Boxes,
   CalendarClock,
   CheckCircle2,
   CheckSquare,
@@ -20,6 +21,11 @@ import {
   Users,
   X,
 } from "lucide-react";
+import {
+  DccComparisonTable,
+  type DccComparisonItem,
+  type DccComparisonSummary,
+} from "@/components/dcc-comparison-table";
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import { formatRoleLabel } from "@/lib/constants";
@@ -33,6 +39,7 @@ interface ReviewTaskItem {
   id: string;
   title: string;
   description: string | null;
+  taskType?: "GENERAL" | "DCC";
   priority: "LOW" | "MEDIUM" | "HIGH";
   status: string;
   dueAt: string;
@@ -47,6 +54,8 @@ interface ReviewTaskItem {
   division: { id: string; name: string };
   assignee: { id: string; name: string; username: string; role: string };
   checklists: { id: string; label: string; isChecked: boolean }[];
+  dccItems?: DccComparisonItem[];
+  dccSummary?: DccComparisonSummary;
 }
 
 interface WorkloadItem {
@@ -523,6 +532,12 @@ export function DashboardClient({
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {task.taskType === "DCC" && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-teal-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                                <Boxes className="h-3 w-3" />
+                                DCC
+                              </span>
+                            )}
                             <span
                               className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${PRIORITY_STYLES[task.priority]}`}
                             >
@@ -666,6 +681,18 @@ export function DashboardClient({
                         </div>
                       </div>
 
+                      {/* Tabel Perbandingan DCC (System vs Actual vs Variance) */}
+                      {task.taskType === "DCC" &&
+                        task.dccItems &&
+                        task.dccItems.length > 0 && (
+                          <div className="mt-4">
+                            <DccComparisonTable
+                              items={task.dccItems}
+                              summary={task.dccSummary}
+                            />
+                          </div>
+                        )}
+
                       {/* Tombol Cepat Approve / Revisi */}
                       <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
                         <button
@@ -723,6 +750,12 @@ export function DashboardClient({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {task.taskType === "DCC" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-teal-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                            <Boxes className="h-3 w-3" />
+                            DCC
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">
                           <AlertTriangle className="h-3 w-3" />
                           BLOCKED
