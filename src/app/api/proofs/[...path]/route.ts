@@ -1,0 +1,103 @@
+import fs from "node:fs/promises";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { prisma } from "@/lib/prisma";
+import {
+  detectImageMimeFromMagicBytes,
+  resolveSafeProofPath,
+} from "@/lib/proof-storage";
+
+interface RouteParams {
+  params: Promise<{ path: string[] }>;
+}
+
+export async function GET(_request: NextRequest, { params }: RouteParams) {
+  try {
+    const auth = await requireAuthenticatedUser();
+    if (!auth.ok) return auth.response;
+
+    const { user } = auth;
+    const { path: rawSegments } = await params;
+
+    const resolved = resolveSafeProofPath(rawSegments || []);
+    if (!resolved) {
+      return NextResponse.json(
+        { error: "Path bukti kerja tidak valid." },
+        { status: 400 }
+      );
+    }
+
+    const task = await prisma.task.findFirst({
+      where: { proofPhotoPath: resolved.relativePath },
+      select: {
+        id: true,
+        assignedTo: true,
+        divisionId: true,
+      },
+    });
+
+    if (!task) {
+      return NextResponse.json(
+        { error: "Foto bukti kerja tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+
+    // Verifikasi hak akses pemilik / divisi (TRD Bagian 5)
+    if (user.role === "STAFF") {
+      const canAccess =
+        task.assignedTo === user.id || task.divisionId === user.divisionId;
+      if (!canAccess) {
+        return NextResponse.json(
+          {
+            error:
+              "Akses ditolak. Anda tidak memiliki izin melihat foto bukti ini.",
+          },
+          { status: 403 }
+        );
+      }
+    } else if (user.role === "LEADER_SPV") {
+      const isAll = user.divisiAkses === "ALL";
+      const allowedDiv = user.divisiAkses || user.divisionId;
+      if (!isAll && task.divisionId !== allowedDiv) {
+        return NextResponse.json(
+          {
+            error:
+              "Akses ditolak. Foto bukti berada di luar cakupan divisi Anda.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = await fs.readFile(resolved.absolutePath);
+    } catch {
+      return NextResponse.json(
+        { error: "File foto bukti tidak ditemukan di server." },
+        { status: 404 }
+      );
+    }
+
+    const contentType =
+      detectImageMimeFromMagicBytes(fileBuffer) ?? "image/webp";
+
+    return new NextResponse(new Uint8Array(fileBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(fileBuffer.length),
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (error) {
+    console.error("[GET /api/proofs/[...path]] Error:", error);
+    return NextResponse.json(
+      { error: "Gagal mengambil foto bukti kerja." },
+      { status: 500 }
+    );
+  }
+}
+

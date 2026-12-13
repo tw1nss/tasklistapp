@@ -1,0 +1,1476 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRightLeft,
+  Camera,
+  CheckCircle2,
+  CheckSquare,
+  ClipboardList,
+  Clock,
+  Image as ImageIcon,
+  LayoutDashboard,
+  Loader2,
+  Lock,
+  Play,
+  RefreshCw,
+  Repeat,
+  Send,
+  Square,
+  X,
+} from "lucide-react";
+import { LogoutButton } from "@/components/logout-button";
+import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import { compressProofImage, formatFileSize } from "@/lib/image-compress";
+
+interface MyTaskChecklist {
+  id: string;
+  label: string;
+  isChecked: boolean;
+}
+
+interface MyTaskItem {
+  id: string;
+  title: string;
+  description: string | null;
+  divisionId: string;
+  assignedTo: string;
+  priority: "LOW" | "MEDIUM" | "HIGH";
+  status:
+    | "PENDING"
+    | "IN_PROGRESS"
+    | "BLOCKED"
+    | "WAITING_REVIEW"
+    | "REVISION"
+    | "APPROVED";
+  dueAt: string;
+  isOverdue: boolean;
+  proofPhotoPath: string | null;
+  proofUrl: string | null;
+  staffNotes: string | null;
+  revisionNotes: string | null;
+  completedAt: string | null;
+  approvedAt: string | null;
+  division: { id: string; name: string };
+  approver: { id: string; name: string } | null;
+  template: { id: string; title: string; scheduleType: string } | null;
+  checklists: MyTaskChecklist[];
+}
+
+interface ColleagueOption {
+  id: string;
+  name: string;
+  username: string;
+}
+
+interface MyTasksClientProps {
+  user: {
+    id: string;
+    name: string;
+    username: string;
+    role: "LEADER_SPV" | "STAFF";
+    divisionName: string;
+  };
+}
+
+type QuickFilter = "today" | "in_progress" | "revision" | "done" | "all";
+
+const PRIORITY_STYLES: Record<MyTaskItem["priority"], string> = {
+  HIGH: "bg-red-100 text-red-800 border-red-200",
+  MEDIUM: "bg-amber-100 text-amber-900 border-amber-200",
+  LOW: "bg-slate-100 text-slate-700 border-slate-200",
+};
+
+const STATUS_LABELS: Record<MyTaskItem["status"], string> = {
+  PENDING: "Menunggu",
+  IN_PROGRESS: "Dikerjakan",
+  BLOCKED: "Terkendala",
+  WAITING_REVIEW: "Menunggu Review",
+  REVISION: "Perlu Revisi",
+  APPROVED: "Disetujui",
+};
+
+const STATUS_STYLES: Record<MyTaskItem["status"], string> = {
+  PENDING: "bg-slate-100 text-slate-800",
+  IN_PROGRESS: "bg-blue-100 text-blue-800",
+  BLOCKED: "bg-red-100 text-red-800",
+  WAITING_REVIEW: "bg-purple-100 text-purple-800",
+  REVISION: "bg-amber-100 text-amber-900",
+  APPROVED: "bg-emerald-100 text-emerald-800",
+};
+
+function isSameLocalDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function formatDeadlineCountdown(
+  dueAtIso: string,
+  status: MyTaskItem["status"],
+  nowMs: number
+): { label: string; isOverdue: boolean } {
+  const dueDate = new Date(dueAtIso);
+  const diffMs = dueDate.getTime() - nowMs;
+
+  if (status === "APPROVED") {
+    return {
+      label: `Deadline: ${new Intl.DateTimeFormat("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(dueDate)}`,
+      isOverdue: false,
+    };
+  }
+
+  const absMinutes = Math.max(1, Math.floor(Math.abs(diffMs) / 60000));
+  const days = Math.floor(absMinutes / (60 * 24));
+  const hours = Math.floor((absMinutes % (60 * 24)) / 60);
+  const mins = absMinutes % 60;
+
+  let durationText = "";
+  if (days > 0) {
+    durationText = `${days} hari ${hours} jam`;
+  } else if (hours > 0) {
+    durationText = `${hours} jam ${mins} mnt`;
+  } else {
+    durationText = `${mins} menit`;
+  }
+
+  if (diffMs < 0) {
+    return {
+      label: `OVERDUE • Lewat ${durationText}`,
+      isOverdue: true,
+    };
+  }
+
+  return {
+    label: `Sisa ${durationText}`,
+    isOverdue: false,
+  };
+}
+
+function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+export function MyTasksClient({ user }: MyTasksClientProps) {
+  const [tasks, setTasks] = useState<MyTaskItem[]>([]);
+  const [colleagues, setColleagues] = useState<ColleagueOption[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<QuickFilter>("today");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Toast / Alert feedback
+  const [toast, setToast] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  // Per-task busy action
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+
+  // Completion Modal (Checklist + Camera Proof + Submit Review)
+  const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
+  const [completionNotes, setCompletionNotes] = useState("");
+  const [togglingChecklistId, setTogglingChecklistId] = useState<string | null>(
+    null
+  );
+  const [isUploadingProof, setIsUploadingProof] = useState(false);
+  const [uploadMetaText, setUploadMetaText] = useState<string | null>(null);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Blocker Modal
+  const [blockingTask, setBlockingTask] = useState<MyTaskItem | null>(null);
+  const [blockerNotes, setBlockerNotes] = useState("");
+  const [blockerError, setBlockerError] = useState<string | null>(null);
+  const [isSubmittingBlocker, setIsSubmittingBlocker] = useState(false);
+
+  // Handover Modal
+  const [handoverTask, setHandoverTask] = useState<MyTaskItem | null>(null);
+  const [handoverTargetId, setHandoverTargetId] = useState("");
+  const [handoverNotes, setHandoverNotes] = useState("");
+  const [handoverError, setHandoverError] = useState<string | null>(null);
+  const [isSubmittingHandover, setIsSubmittingHandover] = useState(false);
+
+  // Photo Lightbox Preview
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+
+  const showToast = useCallback((type: "success" | "error", message: string) => {
+    setToast({ type, message });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Perbarui countdown deadline setiap 30 detik
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const fetchTasks = useCallback(async (silent = false) => {
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
+    setFetchError(null);
+
+    try {
+      const res = await fetch("/api/my-tasks", { cache: "no-store" });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Gagal memuat daftar tugas Anda.");
+      }
+
+      setTasks(data?.tasks ?? []);
+      setColleagues(data?.colleagues ?? []);
+      setNowMs(Date.now());
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal memuat daftar tugas.";
+      setFetchError(msg);
+      if (silent) {
+        showToast("error", msg);
+      }
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void fetchTasks(false);
+  }, [fetchTasks]);
+
+  const completingTask = useMemo(
+    () => tasks.find((t) => t.id === completingTaskId) ?? null,
+    [tasks, completingTaskId]
+  );
+
+  // Hitung filter cepat
+  const filterBuckets = useMemo(() => {
+    const todayDate = new Date(nowMs);
+    const today: MyTaskItem[] = [];
+    const inProgress: MyTaskItem[] = [];
+    const revision: MyTaskItem[] = [];
+    const done: MyTaskItem[] = [];
+
+    for (const task of tasks) {
+      const dueDate = new Date(task.dueAt);
+      const overdue = task.status !== "APPROVED" && dueDate.getTime() < nowMs;
+      const isDueToday = isSameLocalDay(dueDate, todayDate);
+
+      if (
+        (isDueToday || overdue) &&
+        task.status !== "APPROVED" &&
+        task.status !== "WAITING_REVIEW"
+      ) {
+        today.push(task);
+      }
+      if (task.status === "IN_PROGRESS" || task.status === "BLOCKED") {
+        inProgress.push(task);
+      }
+      if (task.status === "REVISION") {
+        revision.push(task);
+      }
+      if (task.status === "WAITING_REVIEW" || task.status === "APPROVED") {
+        done.push(task);
+      }
+    }
+
+    return {
+      today,
+      in_progress: inProgress,
+      revision,
+      done,
+      all: tasks,
+    };
+  }, [tasks, nowMs]);
+
+  const displayedTasks = filterBuckets[activeFilter];
+
+  async function handleStartTask(task: MyTaskItem) {
+    setBusyTaskId(task.id);
+    try {
+      const res = await fetch(`/api/my-tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "START" }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast("error", data?.error || "Gagal memulai tugas.");
+        return;
+      }
+
+      setTasks((prev) =>
+        prev.map((item) => (item.id === task.id ? data.task : item))
+      );
+      showToast(
+        "success",
+        task.status === "PENDING"
+          ? `Tugas "${task.title}" dimulai (IN_PROGRESS).`
+          : `Pengerjaan "${task.title}" dilanjutkan.`
+      );
+    } catch {
+      showToast("error", "Tidak dapat terhubung ke server.");
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  function openCompletionModal(task: MyTaskItem) {
+    setCompletingTaskId(task.id);
+    setCompletionNotes(task.staffNotes || "");
+    setUploadMetaText(null);
+    setModalError(null);
+  }
+
+  async function handleToggleChecklist(
+    taskId: string,
+    item: MyTaskChecklist
+  ) {
+    setModalError(null);
+    setTogglingChecklistId(item.id);
+    try {
+      const res = await fetch(`/api/my-tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "TOGGLE_CHECKLIST",
+          checklistId: item.id,
+          isChecked: !item.isChecked,
+        }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setModalError(data?.error || "Gagal memperbarui checklist.");
+        return;
+      }
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? data.task : t))
+      );
+    } catch {
+      setModalError("Koneksi terputus saat memperbarui checklist.");
+    } finally {
+      setTogglingChecklistId(null);
+    }
+  }
+
+  async function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
+    const selectedFile = event.target.files?.[0];
+    // Reset input value agar user bisa memilih ulang foto yang sama bila perlu
+    event.target.value = "";
+    if (!selectedFile || !completingTask) return;
+
+    setModalError(null);
+    setUploadMetaText(null);
+    setIsUploadingProof(true);
+
+    try {
+      // Kompresi gambar di browser menggunakan Canvas API sebelum diunggah
+      const compressed = await compressProofImage(selectedFile);
+
+      const formData = new FormData();
+      formData.append("file", compressed.file);
+
+      const res = await fetch(`/api/tasks/${completingTask.id}/proof`, {
+        method: "POST",
+        body: formData,
+      });
+      if (handleUnauthorizedResponse(res)) return;
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Gagal mengunggah foto bukti kerja.");
+      }
+
+      const cacheBustedUrl = `${data.proofUrl}?v=${Date.now()}`;
+
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === completingTask.id
+            ? {
+                ...t,
+                proofPhotoPath: data.proofPhotoPath,
+                proofUrl: cacheBustedUrl,
+              }
+            : t
+        )
+      );
+
+      setUploadMetaText(
+        `Foto terkompresi ${formatFileSize(compressed.originalBytes)} → ${formatFileSize(
+          compressed.compressedBytes
+        )} (${compressed.width}×${compressed.height}px)`
+      );
+      showToast("success", "Foto bukti kerja berhasil diunggah.");
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memproses atau mengunggah foto bukti."
+      );
+    } finally {
+      setIsUploadingProof(false);
+    }
+  }
+
+  async function handleSubmitReview(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!completingTask) return;
+    setModalError(null);
+
+    const uncheckedCount = completingTask.checklists.filter(
+      (c) => !c.isChecked
+    ).length;
+    if (uncheckedCount > 0) {
+      setModalError(
+        `Centang semua sub-checklist terlebih dahulu (${uncheckedCount} item belum dicentang).`
+      );
+      return;
+    }
+
+    if (!completingTask.proofPhotoPath) {
+      setModalError("Wajib mengunggah foto bukti kerja sebelum mengirim review.");
+      return;
+    }
+
+    setIsSubmittingReview(true);
+    try {
+      const res = await fetch(`/api/my-tasks/${completingTask.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SUBMIT_REVIEW",
+          staffNotes: completionNotes.trim() || null,
+        }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setModalError(data?.error || "Gagal mengirim tugas untuk review.");
+        return;
+      }
+
+      const taskTitle = completingTask.title;
+      setTasks((prev) =>
+        prev.map((t) => (t.id === completingTask.id ? data.task : t))
+      );
+      setCompletingTaskId(null);
+      showToast(
+        "success",
+        `Tugas "${taskTitle}" berhasil dikirim untuk review Leader/SPV.`
+      );
+    } catch {
+      setModalError("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  }
+
+  function openBlockerModal(task: MyTaskItem) {
+    setBlockingTask(task);
+    setBlockerNotes(task.status === "BLOCKED" ? task.staffNotes || "" : "");
+    setBlockerError(null);
+  }
+
+  async function handleSubmitBlocker(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!blockingTask) return;
+    setBlockerError(null);
+
+    if (blockerNotes.trim().length < 3) {
+      setBlockerError("Catatan kendala wajib diisi minimal 3 karakter.");
+      return;
+    }
+
+    setIsSubmittingBlocker(true);
+    try {
+      const res = await fetch(`/api/my-tasks/${blockingTask.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "BLOCK",
+          staffNotes: blockerNotes.trim(),
+        }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setBlockerError(data?.error || "Gagal melaporkan kendala.");
+        return;
+      }
+
+      const taskTitle = blockingTask.title;
+      setTasks((prev) =>
+        prev.map((t) => (t.id === blockingTask.id ? data.task : t))
+      );
+      setBlockingTask(null);
+      showToast("success", `Kendala pada "${taskTitle}" berhasil dilaporkan.`);
+    } catch {
+      setBlockerError("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsSubmittingBlocker(false);
+    }
+  }
+
+  function openHandoverModal(task: MyTaskItem) {
+    setHandoverTask(task);
+    setHandoverTargetId(colleagues[0]?.id || "");
+    setHandoverNotes("");
+    setHandoverError(null);
+  }
+
+  async function handleSubmitHandover(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!handoverTask) return;
+    setHandoverError(null);
+
+    if (!handoverTargetId) {
+      setHandoverError("Pilih rekan STAFF tujuan handover terlebih dahulu.");
+      return;
+    }
+    if (handoverNotes.trim().length < 3) {
+      setHandoverError("Catatan serah terima wajib diisi minimal 3 karakter.");
+      return;
+    }
+
+    setIsSubmittingHandover(true);
+    try {
+      const res = await fetch(`/api/my-tasks/${handoverTask.id}/handover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: handoverTargetId,
+          notes: handoverNotes.trim(),
+        }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setHandoverError(data?.error || "Gagal melakukan handover shift.");
+        return;
+      }
+
+      const taskTitle = handoverTask.title;
+      const recipientName = data?.task?.assignee?.name || "rekan kerja";
+      setTasks((prev) => prev.filter((t) => t.id !== handoverTask.id));
+      setHandoverTask(null);
+      showToast(
+        "success",
+        `Tugas "${taskTitle}" berhasil di-handover ke ${recipientName}.`
+      );
+    } catch {
+      setHandoverError("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsSubmittingHandover(false);
+    }
+  }
+
+  const filterTabs: {
+    key: QuickFilter;
+    label: string;
+    count: number;
+    urgent?: boolean;
+  }[] = [
+    { key: "today", label: "Hari Ini", count: filterBuckets.today.length },
+    {
+      key: "in_progress",
+      label: "Sedang Dikerjakan",
+      count: filterBuckets.in_progress.length,
+    },
+    {
+      key: "revision",
+      label: "Perlu Revisi",
+      count: filterBuckets.revision.length,
+      urgent: filterBuckets.revision.length > 0,
+    },
+    { key: "done", label: "Selesai", count: filterBuckets.done.length },
+    { key: "all", label: "Semua", count: filterBuckets.all.length },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-100 pb-12">
+      {/* Sticky Mobile Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
+              <ClipboardList className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold text-slate-900">
+                {user.name}
+              </h1>
+              <p className="truncate text-xs font-medium text-slate-500">
+                {user.divisionName} • {user.role}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void fetchTasks(true)}
+              disabled={isRefreshing}
+              aria-label="Muat ulang daftar tugas"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
+              />
+            </button>
+            <LogoutButton label="Keluar" className="px-3" />
+          </div>
+        </div>
+      </header>
+
+      {/* Floating Toast Alert */}
+      {toast && (
+        <div className="fixed inset-x-0 top-20 z-50 mx-auto max-w-xl px-4">
+          <div
+            role={toast.type === "error" ? "alert" : "status"}
+            className={`flex items-start justify-between gap-3 rounded-2xl border px-4 py-3.5 text-sm font-medium shadow-lg ${
+              toast.type === "error"
+                ? "border-red-300 bg-red-50 text-red-900"
+                : "border-emerald-300 bg-emerald-50 text-emerald-900"
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {toast.type === "error" ? (
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              )}
+              <span>{toast.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Tutup notifikasi"
+              className="rounded-lg p-1 hover:bg-black/5"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="mx-auto max-w-xl space-y-4 px-4 pt-4">
+        {user.role === "LEADER_SPV" && (
+          <Link
+            href="/dashboard"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <LayoutDashboard className="h-4 w-4" />
+            <span>Kembali ke Dashboard Leader/SPV</span>
+          </Link>
+        )}
+
+        {/* Filter Cepat (Touch-Friendly >= 44px) */}
+        <section
+          aria-label="Filter cepat tugas"
+          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
+        >
+          {filterTabs.map((tab) => {
+            const active = activeFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveFilter(tab.key)}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
+                  active
+                    ? "border-slate-900 bg-slate-900 text-white shadow-sm"
+                    : tab.urgent
+                      ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : tab.urgent
+                        ? "bg-amber-200 text-amber-950"
+                        : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Error Fetch State */}
+        {fetchError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-200 bg-white p-5 text-center shadow-sm"
+          >
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-red-600">
+              <AlertCircle className="h-6 w-6" />
+            </div>
+            <p className="mt-3 text-sm font-bold text-slate-900">
+              Gagal Memuat Tugas
+            </p>
+            <p className="mt-1 text-xs text-slate-600">{fetchError}</p>
+            <button
+              type="button"
+              onClick={() => void fetchTasks(false)}
+              className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Coba Lagi</span>
+            </button>
+          </div>
+        )}
+
+        {/* Loading State */}
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-16 text-slate-500 shadow-sm">
+            <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
+            <p className="text-sm font-semibold">Memuat daftar tugas Anda...</p>
+          </div>
+        ) : !fetchError && displayedTasks.length === 0 ? (
+          /* Empty State */
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center shadow-sm">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <ClipboardList className="h-6 w-6" />
+            </div>
+            <p className="mt-3 text-base font-bold text-slate-900">
+              Tidak ada tugas di kategori ini
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {activeFilter === "today"
+                ? "Semua tugas hari ini sudah beres atau belum ada penugasan baru."
+                : activeFilter === "revision"
+                  ? "Bagus! Tidak ada tugas yang perlu revisi dari SPV."
+                  : activeFilter === "in_progress"
+                    ? "Belum ada tugas yang sedang dikerjakan saat ini."
+                    : activeFilter === "done"
+                      ? "Belum ada tugas yang selesai atau menunggu review."
+                      : "Belum ada tugas yang ditugaskan kepada Anda."}
+            </p>
+            {activeFilter !== "all" && filterBuckets.all.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveFilter("all")}
+                className="mt-4 inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Lihat Semua Tugas ({filterBuckets.all.length})
+              </button>
+            )}
+          </div>
+        ) : (
+          /* Daftar Kartu Tugas Mobile-First */
+          <div className="space-y-3.5">
+            {displayedTasks.map((task) => {
+              const countdown = formatDeadlineCountdown(
+                task.dueAt,
+                task.status,
+                nowMs
+              );
+              const checkedCount = task.checklists.filter(
+                (c) => c.isChecked
+              ).length;
+              const isBusy = busyTaskId === task.id;
+              const isLocked =
+                task.status === "APPROVED" || task.status === "WAITING_REVIEW";
+
+              return (
+                <article
+                  key={task.id}
+                  className={`rounded-2xl border bg-white p-4 shadow-sm ${
+                    task.status === "REVISION"
+                      ? "border-amber-300 ring-1 ring-amber-200"
+                      : task.status === "BLOCKED"
+                        ? "border-red-300 ring-1 ring-red-200"
+                        : countdown.isOverdue
+                          ? "border-red-200"
+                          : "border-slate-200"
+                  }`}
+                >
+                  {/* Badges Bar */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${PRIORITY_STYLES[task.priority]}`}
+                    >
+                      {task.priority}
+                    </span>
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLES[task.status]}`}
+                    >
+                      {STATUS_LABELS[task.status]}
+                    </span>
+                    {countdown.isOverdue && (
+                      <span className="inline-flex rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                        OVERDUE
+                      </span>
+                    )}
+                    {task.template && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <Repeat className="h-3 w-3" />
+                        Rutin
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Title & Description */}
+                  <h2 className="mt-2.5 text-base font-bold leading-snug text-slate-900">
+                    {task.title}
+                  </h2>
+                  {task.description && (
+                    <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                      {task.description}
+                    </p>
+                  )}
+
+                  {/* Deadline Countdown & Metadata */}
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-semibold ${
+                        countdown.isOverdue ? "text-red-700" : "text-slate-700"
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>{countdown.label}</span>
+                    </span>
+                    <span className="text-slate-500">
+                      ({formatDateTime(task.dueAt)})
+                    </span>
+                  </div>
+
+                  {/* Checklist & Proof Indicator */}
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    {task.checklists.length > 0 && (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
+                          checkedCount === task.checklists.length
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        <CheckSquare className="h-3.5 w-3.5" />
+                        Checklist: {checkedCount}/{task.checklists.length}
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
+                        task.proofPhotoPath
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      {task.proofPhotoPath ? "Foto bukti siap" : "Belum ada foto"}
+                    </span>
+                  </div>
+
+                  {/* Catatan Revisi SPV bila REVISION */}
+                  {task.status === "REVISION" && (
+                    <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-800">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        Catatan Revisi dari Leader/SPV
+                      </p>
+                      <p className="mt-1 text-sm">
+                        {task.revisionNotes ||
+                          "Silakan periksa kembali hasil kerja dan unggah bukti yang sesuai."}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Catatan Kendala bila BLOCKED */}
+                  {task.status === "BLOCKED" && task.staffNotes && (
+                    <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                      <p className="text-xs font-bold uppercase tracking-wide text-red-700">
+                        Kendala Dilaporkan
+                      </p>
+                      <p className="mt-1">{task.staffNotes}</p>
+                    </div>
+                  )}
+
+                  {/* Proof Thumbnail Preview (jika sudah ada foto) */}
+                  {task.proofUrl && (
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhotoUrl(task.proofUrl)}
+                        className="group relative flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2 text-left transition hover:bg-slate-100"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={task.proofUrl}
+                          alt={`Bukti kerja ${task.title}`}
+                          className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800">
+                            Foto Bukti Kerja Terunggah
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Ketuk untuk memperbesar foto
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Action Buttons (min-h-[44px]) */}
+                  <div className="mt-4 border-t border-slate-100 pt-3">
+                    {task.status === "APPROVED" ? (
+                      <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                        <Lock className="h-4 w-4 shrink-0" />
+                        <span>
+                          Disetujui SPV{" "}
+                          {task.approver ? `(${task.approver.name})` : ""} •
+                          Terkunci
+                        </span>
+                      </div>
+                    ) : task.status === "WAITING_REVIEW" ? (
+                      <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800">
+                        <Clock className="h-4 w-4 shrink-0" />
+                        <span>Menunggu Pengecekan Leader/SPV</span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {task.status === "PENDING" && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStartTask(task)}
+                            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Play className="h-4 w-4" />
+                            )}
+                            <span>Mulai Kerjakan</span>
+                          </button>
+                        )}
+
+                        {task.status === "BLOCKED" && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStartTask(task)}
+                            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Play className="h-4 w-4" />
+                            )}
+                            <span>Kendala Teratasi — Lanjutkan Kerja</span>
+                          </button>
+                        )}
+
+                        {(task.status === "IN_PROGRESS" ||
+                          task.status === "REVISION") && (
+                          <button
+                            type="button"
+                            onClick={() => openCompletionModal(task)}
+                            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                          >
+                            <Camera className="h-4 w-4" />
+                            <span>
+                              {task.status === "REVISION"
+                                ? "Perbaiki & Kirim Ulang Bukti"
+                                : "Checklist, Foto & Selesaikan"}
+                            </span>
+                          </button>
+                        )}
+
+                        {!isLocked && (
+                          <div className="grid grid-cols-2 gap-2">
+                            {task.status !== "BLOCKED" && (
+                              <button
+                                type="button"
+                                onClick={() => openBlockerModal(task)}
+                                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100"
+                              >
+                                <AlertTriangle className="h-4 w-4 shrink-0" />
+                                <span>Kendala</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openHandoverModal(task)}
+                              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 ${
+                                task.status === "BLOCKED" ? "col-span-2" : ""
+                              }`}
+                            >
+                              <ArrowRightLeft className="h-4 w-4 shrink-0" />
+                              <span>Oper Shift</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Modal Form Penyelesaian Tugas (Checklist + Foto Kamera + Submit Review) */}
+      {completingTask && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5">
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                  Penyelesaian Tugas
+                </p>
+                <h2 className="mt-0.5 text-lg font-bold text-slate-900">
+                  {completingTask.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompletingTaskId(null)}
+                aria-label="Tutup form penyelesaian"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {completingTask.status === "REVISION" &&
+              completingTask.revisionNotes && (
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p className="text-xs font-bold text-amber-800">
+                    Catatan Revisi SPV:
+                  </p>
+                  <p className="mt-0.5">{completingTask.revisionNotes}</p>
+                </div>
+              )}
+
+            {modalError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitReview} className="mt-4 space-y-5">
+              {/* 1. Sub-Checklist */}
+              {completingTask.checklists.length > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      1. Sub-Checklist Wajib
+                    </h3>
+                    <span className="text-xs font-semibold text-slate-600">
+                      {
+                        completingTask.checklists.filter((c) => c.isChecked)
+                          .length
+                      }
+                      /{completingTask.checklists.length} selesai
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {completingTask.checklists.map((item) => {
+                      const isToggling = togglingChecklistId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={isToggling}
+                          onClick={() =>
+                            void handleToggleChecklist(completingTask.id, item)
+                          }
+                          className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                            item.isChecked
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+                              : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                          }`}
+                        >
+                          {isToggling ? (
+                            <Loader2 className="h-5 w-5 shrink-0 animate-spin text-blue-600" />
+                          ) : item.isChecked ? (
+                            <CheckSquare className="h-5 w-5 shrink-0 text-emerald-600" />
+                          ) : (
+                            <Square className="h-5 w-5 shrink-0 text-slate-400" />
+                          )}
+                          <span
+                            className={
+                              item.isChecked ? "line-through opacity-80" : ""
+                            }
+                          >
+                            {item.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Upload Foto Bukti Kerja (Kamera Belakang + Canvas Compression) */}
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {completingTask.checklists.length > 0 ? "2. " : "1. "}Foto
+                  Bukti Kerja (Wajib)
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Foto otomatis dikompresi di perangkat (maks 1280px, target
+                  &lt; 250KB) sebelum dikirim.
+                </p>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePhotoSelected}
+                  disabled={isUploadingProof}
+                  className="sr-only"
+                />
+
+                <button
+                  type="button"
+                  disabled={isUploadingProof}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-2.5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-400 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800 transition hover:bg-blue-100 disabled:opacity-60"
+                >
+                  {isUploadingProof ? (
+                    <>
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                      <span>Mengompresi &amp; Mengunggah Foto...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="h-5 w-5" />
+                      <span>
+                        {completingTask.proofPhotoPath
+                          ? "Ambil Ulang / Ganti Foto Bukti"
+                          : "Buka Kamera & Ambil Foto Bukti"}
+                      </span>
+                    </>
+                  )}
+                </button>
+
+                {uploadMetaText && (
+                  <p className="mt-2 text-xs font-semibold text-emerald-700">
+                    {uploadMetaText}
+                  </p>
+                )}
+
+                {completingTask.proofUrl && (
+                  <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={completingTask.proofUrl}
+                      alt="Preview bukti kerja"
+                      className="max-h-56 w-full object-contain bg-slate-900/5"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Catatan Hasil Kerja */}
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-slate-900">
+                  Catatan Pengerjaan (opsional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={completionNotes}
+                  onChange={(e) => setCompletionNotes(e.target.value)}
+                  disabled={isSubmittingReview}
+                  placeholder="Tulis keterangan tambahan hasil pekerjaan..."
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
+
+              {/* Submit Button */}
+              <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setCompletingTaskId(null)}
+                  disabled={isSubmittingReview || isUploadingProof}
+                  className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isSubmittingReview ||
+                    isUploadingProof ||
+                    !completingTask.proofPhotoPath ||
+                    completingTask.checklists.some((c) => !c.isChecked)
+                  }
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSubmittingReview ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  <span>Kirim untuk Review SPV</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Laporkan Kendala (BLOCKED) */}
+      {blockingTask && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h2 className="text-lg font-bold text-slate-900">
+                Laporkan Kendala (BLOCKED)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setBlockingTask(null)}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-sm text-slate-600">
+              Tugas:{" "}
+              <span className="font-semibold text-slate-900">
+                {blockingTask.title}
+              </span>
+            </p>
+
+            {blockerError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{blockerError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitBlocker} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-slate-800">
+                  Catatan Kendala Lapangan (Wajib)
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={blockerNotes}
+                  onChange={(e) => setBlockerNotes(e.target.value)}
+                  disabled={isSubmittingBlocker}
+                  placeholder="Jelaskan kendala yang menghambat pengerjaan tugas..."
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBlockingTask(null)}
+                  disabled={isSubmittingBlocker}
+                  className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingBlocker}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {isSubmittingBlocker && (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  )}
+                  <span>Tandai BLOCKED</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Handover Shift */}
+      {handoverTask && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h2 className="text-lg font-bold text-slate-900">
+                Handover / Oper Shift
+              </h2>
+              <button
+                type="button"
+                onClick={() => setHandoverTask(null)}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-sm text-slate-600">
+              Oper tugas{" "}
+              <span className="font-semibold text-slate-900">
+                {handoverTask.title}
+              </span>{" "}
+              ke rekan STAFF aktif di divisi{" "}
+              <span className="font-semibold text-slate-900">
+                {user.divisionName}
+              </span>
+              .
+            </p>
+
+            {handoverError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{handoverError}</span>
+              </div>
+            )}
+
+            {colleagues.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Belum ada rekan STAFF aktif lain pada divisi{" "}
+                <strong>{user.divisionName}</strong> untuk menerima handover.
+                Hubungi Leader/SPV jika perlu pengalihan tugas.
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitHandover} className="mt-4 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-sm font-bold text-slate-800">
+                    Pilih Rekan STAFF Penerima
+                  </label>
+                  <select
+                    required
+                    value={handoverTargetId}
+                    onChange={(e) => setHandoverTargetId(e.target.value)}
+                    disabled={isSubmittingHandover}
+                    className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  >
+                    {colleagues.map((colleague) => (
+                      <option key={colleague.id} value={colleague.id}>
+                        {colleague.name} (@{colleague.username})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-bold text-slate-800">
+                    Catatan Serah Terima (Wajib)
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={handoverNotes}
+                    onChange={(e) => setHandoverNotes(e.target.value)}
+                    disabled={isSubmittingHandover}
+                    placeholder="Contoh: Shift 1 selesai, progres sudah 50%, lanjutkan cek area rak C."
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHandoverTask(null)}
+                    disabled={isSubmittingHandover}
+                    className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingHandover}
+                    className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                  >
+                    {isSubmittingHandover && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    <span>Kirim Handover</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Preview Foto Bukti */}
+      {previewPhotoUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4"
+          onClick={() => setPreviewPhotoUrl(null)}
+        >
+          <div
+            className="relative max-h-[90vh] w-full max-w-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewPhotoUrl(null)}
+              aria-label="Tutup preview foto"
+              className="absolute -top-12 right-0 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewPhotoUrl}
+              alt="Preview penuh bukti kerja"
+              className="max-h-[82vh] w-full rounded-2xl bg-black object-contain"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

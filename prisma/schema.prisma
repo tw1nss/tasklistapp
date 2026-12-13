@@ -1,0 +1,122 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Division {
+  id            String         @id @default(uuid())
+  name          String         @unique
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  updatedBy     String?
+  users         User[]
+  taskTemplates TaskTemplate[]
+  tasks         Task[]
+}
+
+model User {
+  id            String         @id @default(uuid())
+  name          String
+  username      String         @unique
+  passwordHash  String
+  role          String // "LEADER_SPV" | "STAFF"
+  divisionId    String
+  division      Division       @relation(fields: [divisionId], references: [id])
+  divisiAkses   String? // "ALL" atau divisionId (khusus LEADER_SPV)
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  updatedBy     String?
+  assignedTasks Task[]         @relation("TaskAssignee")
+  approvedTasks Task[]         @relation("TaskApprover")
+  auditLogs     TaskAuditLog[] @relation("AuditActor")
+
+  @@index([divisionId])
+  @@index([role])
+}
+
+model TaskTemplate {
+  id              String   @id @default(uuid())
+  title           String
+  description     String?
+  divisionId      String
+  division        Division @relation(fields: [divisionId], references: [id])
+  defaultPriority String // "LOW" | "MEDIUM" | "HIGH"
+  scheduleType    String // "DAILY" | "SHIFT_1" | "SHIFT_2" | "WEEKLY"
+  checklistItems  String   @default("[]") // JSON array string
+  isActive        Boolean  @default(true)
+  createdBy       String
+  updatedBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tasks           Task[]
+
+  @@index([divisionId])
+  @@index([isActive])
+}
+
+model Task {
+  id             String          @id @default(uuid())
+  templateId     String?
+  template       TaskTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  title          String
+  description    String?
+  divisionId     String
+  division       Division        @relation(fields: [divisionId], references: [id])
+  assignedTo     String
+  assignee       User            @relation("TaskAssignee", fields: [assignedTo], references: [id])
+  priority       String // "LOW" | "MEDIUM" | "HIGH"
+  status         String          @default("PENDING") // "PENDING" | "IN_PROGRESS" | "BLOCKED" | "WAITING_REVIEW" | "REVISION" | "APPROVED"
+  dueAt          DateTime
+  proofPhotoPath String?
+  staffNotes     String?
+  revisionNotes  String?
+  completedAt    DateTime?
+  approvedAt     DateTime?
+  approvedBy     String?
+  approver       User?           @relation("TaskApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
+  createdBy      String
+  updatedBy      String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  checklists     TaskChecklist[]
+  auditLogs      TaskAuditLog[]
+
+  @@index([divisionId])
+  @@index([assignedTo])
+  @@index([status])
+  @@index([dueAt])
+  @@index([templateId])
+}
+
+model TaskChecklist {
+  id        String  @id @default(uuid())
+  taskId    String
+  task      Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label     String
+  isChecked Boolean @default(false)
+
+  @@index([taskId])
+}
+
+model TaskAuditLog {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  action    String // "CREATED" | "EDITED" | "STATUS_CHANGED" | "HANDOVER" | "APPROVED" | "REVISED" | "DELETED"
+  actorId   String
+  actor     User     @relation("AuditActor", fields: [actorId], references: [id])
+  oldValue  String? // JSON string
+  newValue  String? // JSON string
+  notes     String?
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([actorId])
+  @@index([createdAt])
+}
+

@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+build/
+
+# Environment variables
+.env
+.env*.local
+
+# Local SQLite database & private uploads (WAJIB diabaikan)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# TypeScript & Next generated files
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs & OS files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+
