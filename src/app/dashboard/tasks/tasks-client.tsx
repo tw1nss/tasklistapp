@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
 import {
   AlertCircle,
   Boxes,
@@ -18,6 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { CreateDccTaskModal } from "@/components/create-dcc-task-modal";
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import { formatRoleLabel, type UserRole } from "@/lib/constants";
@@ -162,8 +162,9 @@ export function TasksClient({
   const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Audit Log Drawer
+  // Audit Log Drawer & Modal Tugas DCC
   const [auditTaskId, setAuditTaskId] = useState<string | null>(null);
+  const [dccModalOpen, setDccModalOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -432,13 +433,14 @@ export function TasksClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/dashboard/dcc/stock-onhand"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
+          <button
+            type="button"
+            onClick={() => setDccModalOpen(true)}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700"
           >
             <Boxes className="h-4 w-4" />
             <span>Add Tugas DCC</span>
-          </Link>
+          </button>
 
           <button
             type="button"
@@ -963,6 +965,19 @@ export function TasksClient({
       <TaskAuditDrawer
         taskId={auditTaskId}
         onClose={() => setAuditTaskId(null)}
+      />
+
+      <CreateDccTaskModal
+        open={dccModalOpen}
+        onClose={() => setDccModalOpen(false)}
+        divisions={divisions}
+        users={users}
+        isAllDivisions={isAllDivisions}
+        allowedDivisionId={allowedDivisionId}
+        onCreated={(msg) => {
+          setNotice(msg);
+          void fetchData();
+        }}
       />
     </div>
   );

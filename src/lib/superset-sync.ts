@@ -199,9 +199,30 @@ export function parseCsvToRecords(csvText: string): Record<string, unknown>[] {
   return records;
 }
 
+function rowsFromColnamesAndMatrix(
+  colnames: unknown,
+  data: unknown
+): Record<string, unknown>[] {
+  if (!Array.isArray(colnames) || !Array.isArray(data)) return [];
+  const headers = colnames.map((c, idx) =>
+    typeof c === "string" && c.trim() ? c.trim() : `col_${idx}`
+  );
+  const out: Record<string, unknown>[] = [];
+  for (const row of data) {
+    if (Array.isArray(row)) {
+      const obj: Record<string, unknown> = {};
+      for (let i = 0; i < headers.length; i++) {
+        obj[headers[i]] = i < row.length ? row[i] : null;
+      }
+      out.push(obj);
+    }
+  }
+  return out;
+}
+
 /**
  * Mengekstrak array record dari respons JSON Superset:
- * - /api/v1/chart/{id}/data/ & /api/v1/chart/data -> result[0].data
+ * - /api/v1/chart/{id}/data/ & /api/v1/chart/data -> result[0].data (objek maupun matriks colnames)
  * - explore_json / legacy -> data.records atau data atau result.data atau array langsung
  */
 export function parseSupersetJsonRecords(
@@ -221,12 +242,22 @@ export function parseSupersetJsonRecords(
   const root = json as Record<string, unknown>;
 
   if (Array.isArray(root.result) && root.result.length > 0) {
-    const first = root.result[0] as Record<string, unknown> | undefined;
-    if (first && Array.isArray(first.data)) {
-      return first.data.filter(
-        (item): item is Record<string, unknown> =>
-          Boolean(item) && typeof item === "object" && !Array.isArray(item)
-      );
+    for (const entry of root.result) {
+      if (!entry || typeof entry !== "object") continue;
+      const itemObj = entry as Record<string, unknown>;
+      if (Array.isArray(itemObj.data) && itemObj.data.length > 0) {
+        const objectRows = itemObj.data.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === "object" && !Array.isArray(item)
+        );
+        if (objectRows.length > 0) return objectRows;
+
+        const matrixRows = rowsFromColnamesAndMatrix(
+          itemObj.colnames,
+          itemObj.data
+        );
+        if (matrixRows.length > 0) return matrixRows;
+      }
     }
   }
 
@@ -237,30 +268,46 @@ export function parseSupersetJsonRecords(
   ) {
     const resObj = root.result as Record<string, unknown>;
     if (Array.isArray(resObj.data)) {
-      return resObj.data.filter(
+      const objectRows = resObj.data.filter(
         (item): item is Record<string, unknown> =>
           Boolean(item) && typeof item === "object" && !Array.isArray(item)
       );
+      if (objectRows.length > 0) return objectRows;
+      const matrixRows = rowsFromColnamesAndMatrix(
+        resObj.colnames,
+        resObj.data
+      );
+      if (matrixRows.length > 0) return matrixRows;
     }
   }
 
   if (Array.isArray(root.data)) {
-    return root.data.filter(
+    const objectRows = root.data.filter(
       (item): item is Record<string, unknown> =>
         Boolean(item) && typeof item === "object" && !Array.isArray(item)
     );
+    if (objectRows.length > 0) return objectRows;
   }
 
   if (
     root.data &&
     typeof root.data === "object" &&
-    !Array.isArray(root.data) &&
-    Array.isArray((root.data as Record<string, unknown>).records)
+    !Array.isArray(root.data)
   ) {
-    return ((root.data as Record<string, unknown>).records as unknown[]).filter(
-      (item): item is Record<string, unknown> =>
-        Boolean(item) && typeof item === "object" && !Array.isArray(item)
-    );
+    const dataObj = root.data as Record<string, unknown>;
+    if (Array.isArray(dataObj.records)) {
+      return dataObj.records.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object" && !Array.isArray(item)
+      );
+    }
+    if (Array.isArray(dataObj.data)) {
+      const objectRows = dataObj.data.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object" && !Array.isArray(item)
+      );
+      if (objectRows.length > 0) return objectRows;
+    }
   }
 
   return [];
@@ -600,6 +647,11 @@ export async function fetchSupersetChartDataset(
   }
 
   const attemptErrors: string[] = [];
+  let emptyFallback: {
+    rows: Record<string, unknown>[];
+    format: "csv" | "json";
+    chartId: string | null;
+  } | null = null;
 
   // Strategi 1: GET {origin}/api/v1/chart/{sliceId}/data/?format=json
   {
@@ -612,19 +664,17 @@ export async function fetchSupersetChartDataset(
       const parsed = parseJsonBodySafe(res.bodyText);
       if (parsed !== null) {
         if (isSupersetUnauthorizedJson(parsed)) throw new SupersetAuthError();
-        return {
-          rows: parseSupersetJsonRecords(parsed),
-          format: "json",
-          chartId: sliceId,
-        };
-      }
-      // Beberapa versi Superset membalas CSV meski ?format=json
-      if (res.bodyText.trim().length > 0) {
-        return {
-          rows: parseCsvToRecords(res.bodyText),
-          format: "csv",
-          chartId: sliceId,
-        };
+        const rows = parseSupersetJsonRecords(parsed);
+        if (rows.length > 0) {
+          return { rows, format: "json", chartId: sliceId };
+        }
+        emptyFallback = { rows: [], format: "json", chartId: sliceId };
+      } else if (res.bodyText.trim().length > 0) {
+        const rows = parseCsvToRecords(res.bodyText);
+        if (rows.length > 0) {
+          return { rows, format: "csv", chartId: sliceId };
+        }
+        emptyFallback = { rows: [], format: "csv", chartId: sliceId };
       }
     } else {
       attemptErrors.push(`v1/chart/${sliceId}/data?format=json -> HTTP ${res.status}`);
@@ -642,17 +692,22 @@ export async function fetchSupersetChartDataset(
       const maybeJson = parseJsonBodySafe(res.bodyText);
       if (maybeJson !== null) {
         if (isSupersetUnauthorizedJson(maybeJson)) throw new SupersetAuthError();
-        return {
-          rows: parseSupersetJsonRecords(maybeJson),
-          format: "json",
-          chartId: sliceId,
-        };
+        const rows = parseSupersetJsonRecords(maybeJson);
+        if (rows.length > 0) {
+          return { rows, format: "json", chartId: sliceId };
+        }
+        if (!emptyFallback) {
+          emptyFallback = { rows: [], format: "json", chartId: sliceId };
+        }
+      } else {
+        const rows = parseCsvToRecords(res.bodyText);
+        if (rows.length > 0) {
+          return { rows, format: "csv", chartId: sliceId };
+        }
+        if (!emptyFallback) {
+          emptyFallback = { rows: [], format: "csv", chartId: sliceId };
+        }
       }
-      return {
-        rows: parseCsvToRecords(res.bodyText),
-        format: "csv",
-        chartId: sliceId,
-      };
     } else if (!res.ok) {
       attemptErrors.push(`v1/chart/${sliceId}/data?format=csv -> HTTP ${res.status}`);
     }
@@ -702,11 +757,13 @@ export async function fetchSupersetChartDataset(
             if (isSupersetUnauthorizedJson(parsed)) {
               throw new SupersetAuthError();
             }
-            return {
-              rows: parseSupersetJsonRecords(parsed),
-              format: "json",
-              chartId: sliceId,
-            };
+            const rows = parseSupersetJsonRecords(parsed);
+            if (rows.length > 0) {
+              return { rows, format: "json", chartId: sliceId };
+            }
+            if (!emptyFallback) {
+              emptyFallback = { rows: [], format: "json", chartId: sliceId };
+            }
           }
         } else {
           attemptErrors.push(`POST v1/chart/data -> HTTP ${dataRes.status}`);
@@ -731,19 +788,29 @@ export async function fetchSupersetChartDataset(
       const maybeJson = parseJsonBodySafe(res.bodyText);
       if (maybeJson !== null) {
         if (isSupersetUnauthorizedJson(maybeJson)) throw new SupersetAuthError();
-        return {
-          rows: parseSupersetJsonRecords(maybeJson),
-          format: "json",
-          chartId: sliceId,
-        };
+        const rows = parseSupersetJsonRecords(maybeJson);
+        if (rows.length > 0) {
+          return { rows, format: "json", chartId: sliceId };
+        }
+        if (!emptyFallback) {
+          emptyFallback = { rows: [], format: "json", chartId: sliceId };
+        }
+      } else {
+        const rows = parseCsvToRecords(res.bodyText);
+        if (rows.length > 0) {
+          return { rows, format: "csv", chartId: sliceId };
+        }
+        if (!emptyFallback) {
+          emptyFallback = { rows: [], format: "csv", chartId: sliceId };
+        }
       }
-      return {
-        rows: parseCsvToRecords(res.bodyText),
-        format: "csv",
-        chartId: sliceId,
-      };
+    } else {
+      attemptErrors.push(`superset/explore_json -> HTTP ${res.status}`);
     }
-    attemptErrors.push(`superset/explore_json -> HTTP ${res.status}`);
+  }
+
+  if (emptyFallback) {
+    return emptyFallback;
   }
 
   throw new SupersetFetchError(
@@ -877,25 +944,165 @@ function mapStockOnhandRow(row: Record<string, unknown>, syncedAt: Date) {
   };
 }
 
+function findByKeySubstring(
+  extras: Record<string, unknown>,
+  patterns: string[],
+  usedKeys: Set<string>
+): { key: string; value: unknown } | null {
+  for (const pat of patterns) {
+    for (const [k, v] of Object.entries(extras)) {
+      if (usedKeys.has(k)) continue;
+      if (v === null || v === undefined || String(v).trim() === "") continue;
+      if (normalizeColumnKey(k).includes(pat)) {
+        return { key: k, value: v };
+      }
+    }
+  }
+  return null;
+}
+
 function mapSlocMasterRow(row: Record<string, unknown>, syncedAt: Date) {
   const { mapped, extras } = extractFields(row, {
-    slocCode: ["sloc_code", "sloc", "code", "storage_location", "id"],
-    slocName: ["sloc_name", "name", "description", "storage_location_name"],
+    slocCode: [
+      "sloc_code",
+      "sloc",
+      "sloc_id",
+      "sloc_number",
+      "storage_location_code",
+      "storage_location",
+      "storage_loc",
+      "sub_location",
+      "sublocation",
+      "location_code",
+      "loc_code",
+      "rack_sloc",
+      "bin_sloc",
+      "kode_sloc",
+      "sloc_key",
+      "code",
+      "id",
+    ],
+    slocName: [
+      "sloc_name",
+      "name",
+      "description",
+      "storage_location_name",
+      "sloc_desc",
+      "sloc_description",
+      "nama_sloc",
+      "label",
+      "title",
+      "product_name",
+    ],
     locationName: [
       "location_name",
       "location",
       "warehouse",
       "warehouse_name",
       "site",
+      "hub",
+      "hub_name",
+      "dc",
+      "store",
+      "branch",
     ],
-    category: ["category", "type", "sloc_type", "sloc_category", "group"],
+    category: [
+      "category",
+      "type",
+      "sloc_type",
+      "sloc_category",
+      "group",
+      "sloc_group",
+      "zone",
+      "area",
+      "temperature",
+      "storage_type",
+      "status",
+    ],
   });
 
+  // Fallback pintar berbasis substring agar variasi nama kolom Superset Astro tidak menjatuhkan baris ke 0
+  let slocCode = toStringValue(mapped.slocCode);
+  let slocName = toNullableString(mapped.slocName);
+  let locationName = toNullableString(mapped.locationName);
+  let category = toNullableString(mapped.category);
+  const usedExtraKeys = new Set<string>();
+
+  if (!slocCode) {
+    const match = findByKeySubstring(
+      extras,
+      [
+        "sloc",
+        "storage",
+        "loc_code",
+        "kode",
+        "rack",
+        "bin",
+        "zone",
+        "sku",
+        "code",
+      ],
+      usedExtraKeys
+    );
+    if (match) {
+      slocCode = toStringValue(match.value);
+      usedExtraKeys.add(match.key);
+    } else {
+      const firstEntry = Object.entries(extras).find(
+        ([k, v]) =>
+          !usedExtraKeys.has(k) &&
+          v !== null &&
+          v !== undefined &&
+          String(v).trim() !== ""
+      );
+      if (firstEntry) {
+        slocCode = toStringValue(firstEntry[1]);
+        usedExtraKeys.add(firstEntry[0]);
+      }
+    }
+  }
+
+  if (!slocName) {
+    const match = findByKeySubstring(
+      extras,
+      ["name", "desc", "label", "title", "remark"],
+      usedExtraKeys
+    );
+    if (match) {
+      slocName = toNullableString(match.value);
+      usedExtraKeys.add(match.key);
+    }
+  }
+
+  if (!locationName) {
+    const match = findByKeySubstring(
+      extras,
+      ["location", "warehouse", "hub", "site", "branch", "store"],
+      usedExtraKeys
+    );
+    if (match) {
+      locationName = toNullableString(match.value);
+      usedExtraKeys.add(match.key);
+    }
+  }
+
+  if (!category) {
+    const match = findByKeySubstring(
+      extras,
+      ["cat", "type", "group", "zone", "area", "temp", "status"],
+      usedExtraKeys
+    );
+    if (match) {
+      category = toNullableString(match.value);
+      usedExtraKeys.add(match.key);
+    }
+  }
+
   return {
-    slocCode: toStringValue(mapped.slocCode),
-    slocName: toNullableString(mapped.slocName),
-    locationName: toNullableString(mapped.locationName),
-    category: toNullableString(mapped.category),
+    slocCode,
+    slocName,
+    locationName,
+    category,
     rawJson: JSON.stringify(extras),
     syncedAt,
   };
@@ -1047,7 +1254,14 @@ export async function syncSingleSupersetDataset(
   if (dataset === "slocMaster") {
     const mappedRows = rows
       .map((r) => mapSlocMasterRow(r, syncedAt))
-      .filter((r) => r.slocCode || r.slocName);
+      .filter(
+        (r) =>
+          Boolean(r.slocCode) ||
+          Boolean(r.slocName) ||
+          Boolean(r.locationName) ||
+          Boolean(r.category) ||
+          r.rawJson !== "{}"
+      );
 
     await prisma.$transaction(
       async (tx) => {

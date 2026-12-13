@@ -241,36 +241,71 @@ export function DccMastersClient() {
                       <th className="px-4 py-3">SLOC Name</th>
                       <th className="px-4 py-3">Location</th>
                       <th className="px-4 py-3">Category</th>
+                      <th className="px-4 py-3">Kolom Tambahan</th>
                       <th className="px-4 py-3 text-right">Detail</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {items.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                          {item.slocCode || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-slate-800">
-                          {item.slocName || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {item.locationName || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {item.category || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setDetailItem(item)}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            <span>Raw</span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {items.map((item) => {
+                      const extraEntries = Object.entries(
+                        item.rawData ?? {}
+                      ).filter(
+                        ([, v]) =>
+                          v !== null &&
+                          v !== undefined &&
+                          String(v).trim() !== ""
+                      );
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                            {item.slocCode || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-slate-800">
+                            {item.slocName || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {item.locationName || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {item.category || "-"}
+                          </td>
+                          <td className="max-w-xs px-4 py-3">
+                            {extraEntries.length === 0 ? (
+                              <span className="text-xs text-slate-400">-</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {extraEntries.slice(0, 3).map(([k, v]) => (
+                                  <span
+                                    key={k}
+                                    className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
+                                  >
+                                    <strong className="mr-1 font-mono text-slate-500">
+                                      {k}:
+                                    </strong>
+                                    {String(v)}
+                                  </span>
+                                ))}
+                                {extraEntries.length > 3 && (
+                                  <span className="text-[11px] font-semibold text-blue-600">
+                                    +{extraEntries.length - 3}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setDetailItem(item)}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>Raw</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}

@@ -45,6 +45,7 @@ export async function GET(request: NextRequest) {
               { slocName: { contains: q } },
               { locationName: { contains: q } },
               { category: { contains: q } },
+              { rawJson: { contains: q } },
             ],
           }
         : undefined;
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
               { rackName: { contains: q } },
               { locationName: { contains: q } },
               { statusMsltc: { contains: q } },
+              { rawJson: { contains: q } },
             ],
           }
         : undefined;
@@ -125,6 +127,7 @@ export async function GET(request: NextRequest) {
             { aisle: { contains: q } },
             { locationName: { contains: q } },
             { slocCode: { contains: q } },
+            { rawJson: { contains: q } },
           ],
         }
       : undefined;

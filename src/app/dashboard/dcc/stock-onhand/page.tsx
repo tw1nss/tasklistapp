@@ -11,16 +11,5 @@ export default async function DccStockOnhandPage() {
     redirect("/my-tasks");
   }
 
-  const isAllDivisions = user.divisiAkses === "ALL";
-  const allowedDivisionId = isAllDivisions
-    ? user.divisionId
-    : user.divisiAkses || user.divisionId;
-
-  return (
-    <StockOnhandClient
-      isAllDivisions={isAllDivisions}
-      allowedDivisionId={allowedDivisionId}
-    />
-  );
+  return <StockOnhandClient />;
 }
-
