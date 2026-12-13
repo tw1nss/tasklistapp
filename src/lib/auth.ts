@@ -1,6 +1,7 @@
 import { SignJWT } from "jose/jwt/sign";
 import { jwtVerify } from "jose/jwt/verify";
 import {
+  isAdminRole,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_SECONDS,
   USER_ROLES,
@@ -152,5 +153,5 @@ export function buildClearSessionCookieOptions(secure: boolean) {
 }
 
 export function getDefaultRedirectForRole(role: UserRole): string {
-  return role === "LEADER_SPV" ? "/dashboard" : "/my-tasks";
+  return isAdminRole(role) ? "/dashboard" : "/my-tasks";
 }

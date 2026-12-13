@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,6 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import {
+  formatRoleLabel,
+  isAdminRole,
+  type UserRole,
+} from "@/lib/constants";
 
 interface DivisionOption {
   id: string;
@@ -26,7 +32,7 @@ interface UserItem {
   id: string;
   name: string;
   username: string;
-  role: "LEADER_SPV" | "STAFF";
+  role: UserRole;
   divisionId: string;
   divisiAkses: string | null;
   isActive: boolean;
@@ -47,6 +53,7 @@ export function UsersClient({
   isAllDivisions,
   allowedDivisionId,
 }: UsersClientProps) {
+  const router = useRouter();
   const [users, setUsers] = useState<UserItem[]>([]);
   const [divisions, setDivisions] = useState<DivisionOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,7 +73,7 @@ export function UsersClient({
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"STAFF" | "LEADER_SPV">("STAFF");
+  const [role, setRole] = useState<"STAFF" | "LEADER" | "SPV">("STAFF");
   const [divisionId, setDivisionId] = useState(allowedDivisionId);
   const [divisiAkses, setDivisiAkses] = useState<string>(allowedDivisionId);
   const [isActive, setIsActive] = useState(true);
@@ -130,21 +137,27 @@ export function UsersClient({
     setPassword("");
     setRole("STAFF");
     setDivisionId(defaultDiv);
-    setDivisiAkses(defaultDiv);
+    setDivisiAkses(isAllDivisions ? "ALL" : defaultDiv);
     setIsActive(true);
     setFormError(null);
     setModalOpen(true);
   }
 
   function openEditModal(item: UserItem) {
+    const normalizedRole: "STAFF" | "LEADER" | "SPV" =
+      item.role === "LEADER"
+        ? "LEADER"
+        : isAdminRole(item.role)
+          ? "SPV"
+          : "STAFF";
     setEditingUser(item);
     setName(item.name);
     setUsername(item.username);
     setPassword("");
-    setRole(item.role);
+    setRole(normalizedRole);
     setDivisionId(item.divisionId);
     setDivisiAkses(
-      item.role === "LEADER_SPV"
+      isAdminRole(item.role)
         ? item.divisiAkses || item.divisionId
         : item.divisionId
     );
@@ -176,17 +189,14 @@ export function UsersClient({
 
     setIsSaving(true);
     try {
+      const adminAkses = isAllDivisions ? divisiAkses : allowedDivisionId;
       const payload = editingUser
         ? {
             name: name.trim(),
             role,
-            divisionId,
-            divisiAkses:
-              role === "LEADER_SPV"
-                ? isAllDivisions
-                  ? divisiAkses
-                  : allowedDivisionId
-                : null,
+            ...(isAdminRole(role)
+              ? { divisiAkses: adminAkses }
+              : { divisionId, divisiAkses: null }),
             isActive,
           }
         : {
@@ -194,13 +204,9 @@ export function UsersClient({
             username: username.trim(),
             password,
             role,
-            divisionId,
-            divisiAkses:
-              role === "LEADER_SPV"
-                ? isAllDivisions
-                  ? divisiAkses
-                  : allowedDivisionId
-                : null,
+            ...(isAdminRole(role)
+              ? { divisiAkses: adminAkses }
+              : { divisionId, divisiAkses: null }),
             isActive,
           };
 
@@ -228,6 +234,7 @@ export function UsersClient({
           : `Akun "${data.user.name}" berhasil dibuat.`
       );
       await fetchData();
+      router.refresh();
     } catch {
       setFormError("Tidak dapat terhubung ke server.");
     } finally {
@@ -409,8 +416,9 @@ export function UsersClient({
             className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
           >
             <option value="">Semua Role</option>
-            <option value="LEADER_SPV">LEADER_SPV</option>
-            <option value="STAFF">STAFF</option>
+            <option value="SPV">SPV (Admin)</option>
+            <option value="LEADER">Leader (Admin)</option>
+            <option value="STAFF">Staff</option>
           </select>
 
           <select
@@ -478,22 +486,26 @@ export function UsersClient({
                       <td className="px-4 py-3.5">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                            item.role === "LEADER_SPV"
-                              ? "bg-blue-50 text-blue-700"
-                              : "bg-slate-100 text-slate-700"
+                            item.role === "SPV" || item.role === "LEADER_SPV"
+                              ? "bg-purple-50 text-purple-700"
+                              : item.role === "LEADER"
+                                ? "bg-blue-50 text-blue-700"
+                                : "bg-slate-100 text-slate-700"
                           }`}
                         >
-                          {item.role === "LEADER_SPV" && (
+                          {isAdminRole(item.role) && (
                             <ShieldCheck className="h-3.5 w-3.5" />
                           )}
-                          {item.role}
+                          {formatRoleLabel(item.role)}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 font-medium text-slate-700">
-                        {item.division.name}
+                        {isAdminRole(item.role) && item.divisiAkses === "ALL"
+                          ? "Semua Divisi"
+                          : item.division.name}
                       </td>
                       <td className="px-4 py-3.5 text-slate-600">
-                        {item.role === "LEADER_SPV"
+                        {isAdminRole(item.role)
                           ? resolveDivisionName(item.divisiAkses)
                           : "-"}
                       </td>
@@ -622,6 +634,7 @@ export function UsersClient({
                     <input
                       type="text"
                       required
+                      autoComplete="off"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       disabled={isSaving}
@@ -636,6 +649,7 @@ export function UsersClient({
                     <input
                       type="password"
                       required
+                      autoComplete="new-password"
                       minLength={8}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -662,69 +676,69 @@ export function UsersClient({
                   <select
                     value={role}
                     onChange={(e) => {
-                      const nextRole = e.target.value as "STAFF" | "LEADER_SPV";
+                      const nextRole = e.target.value as
+                        | "STAFF"
+                        | "LEADER"
+                        | "SPV";
                       setRole(nextRole);
-                      if (nextRole === "LEADER_SPV" && !divisiAkses) {
-                        setDivisiAkses(divisionId);
+                      if (isAdminRole(nextRole) && !divisiAkses) {
+                        setDivisiAkses(
+                          isAllDivisions ? "ALL" : allowedDivisionId
+                        );
                       }
                     }}
-                    disabled={isSaving || editingUser?.id === currentUserId}
+                    disabled={isSaving}
                     className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                   >
-                    <option value="STAFF">STAFF</option>
-                    <option value="LEADER_SPV">LEADER_SPV</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                    Divisi
-                  </label>
-                  <select
-                    value={divisionId}
-                    onChange={(e) => {
-                      setDivisionId(e.target.value);
-                      if (
-                        role === "LEADER_SPV" &&
-                        (!isAllDivisions || divisiAkses !== "ALL")
-                      ) {
-                        setDivisiAkses(e.target.value);
-                      }
-                    }}
-                    disabled={isSaving || !isAllDivisions}
-                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
-                  >
-                    {divisions.map((div) => (
-                      <option key={div.id} value={div.id}>
-                        {div.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {role === "LEADER_SPV" && (
-                <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                    Cakupan Akses Divisi (divisiAkses)
-                  </label>
-                  <select
-                    value={isAllDivisions ? divisiAkses : allowedDivisionId}
-                    onChange={(e) => setDivisiAkses(e.target.value)}
-                    disabled={isSaving || !isAllDivisions}
-                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
-                  >
-                    {isAllDivisions && (
-                      <option value="ALL">ALL (Semua Divisi)</option>
+                    {editingUser?.id !== currentUserId && (
+                      <option value="STAFF">Staff (Eksekusi)</option>
                     )}
-                    {divisions.map((div) => (
-                      <option key={div.id} value={div.id}>
-                        Khusus Divisi: {div.name}
-                      </option>
-                    ))}
+                    <option value="LEADER">Leader (Admin)</option>
+                    <option value="SPV">SPV (Admin)</option>
                   </select>
                 </div>
-              )}
+
+                {isAdminRole(role) ? (
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-slate-800">
+                      Akses Divisi
+                    </label>
+                    <select
+                      value={isAllDivisions ? divisiAkses : allowedDivisionId}
+                      onChange={(e) => setDivisiAkses(e.target.value)}
+                      disabled={isSaving || !isAllDivisions}
+                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+                    >
+                      {isAllDivisions && (
+                        <option value="ALL">ALL (Semua Divisi)</option>
+                      )}
+                      {divisions.map((div) => (
+                        <option key={div.id} value={div.id}>
+                          Khusus Divisi: {div.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-slate-800">
+                      Divisi
+                    </label>
+                    <select
+                      value={divisionId}
+                      onChange={(e) => setDivisionId(e.target.value)}
+                      disabled={isSaving || !isAllDivisions}
+                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
+                    >
+                      {divisions.map((div) => (
+                        <option key={div.id} value={div.id}>
+                          {div.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
 
               {editingUser && editingUser.id !== currentUserId && (
                 <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-800">

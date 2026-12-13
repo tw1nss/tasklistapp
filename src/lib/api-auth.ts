@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAdminRole } from "@/lib/constants";
 import { ensureSqlitePragmas } from "@/lib/prisma";
 import { getAuthenticatedUser, type SafeUser } from "@/lib/session";
 
@@ -66,11 +67,11 @@ export async function requireLeaderSpv(): Promise<LeaderAuthResult> {
     };
   }
 
-  if (user.role !== "LEADER_SPV") {
+  if (!isAdminRole(user.role)) {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "Akses ditolak. Fitur ini hanya untuk Leader/SPV." },
+        { error: "Akses ditolak. Fitur ini hanya untuk SPV / Leader." },
         { status: 403 }
       ),
     };

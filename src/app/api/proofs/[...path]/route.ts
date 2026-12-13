@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { isAdminRole } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
+import { parseProofPaths } from "@/lib/proof-paths";
 import {
   detectImageMimeFromMagicBytes,
   resolveSafeProofPath,
@@ -27,14 +29,24 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const task = await prisma.task.findFirst({
-      where: { proofPhotoPath: resolved.relativePath },
+    // Kompatibel untuk format lama (1 path string) maupun baru (JSON array multi-foto)
+    const candidates = await prisma.task.findMany({
+      where: {
+        proofPhotoPath: {
+          contains: resolved.relativePath,
+        },
+      },
       select: {
         id: true,
         assignedTo: true,
         divisionId: true,
+        proofPhotoPath: true,
       },
     });
+
+    const task = candidates.find((candidate) =>
+      parseProofPaths(candidate.proofPhotoPath).includes(resolved.relativePath)
+    );
 
     if (!task) {
       return NextResponse.json(
@@ -56,7 +68,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           { status: 403 }
         );
       }
-    } else if (user.role === "LEADER_SPV") {
+    } else if (isAdminRole(user.role)) {
       const isAll = user.divisiAkses === "ALL";
       const allowedDiv = user.divisiAkses || user.divisionId;
       if (!isAll && task.divisionId !== allowedDiv) {
@@ -100,4 +112,3 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     );
   }
 }
-

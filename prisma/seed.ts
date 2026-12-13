@@ -43,7 +43,7 @@ async function main() {
     },
   });
 
-  // 2. Buat akun LEADER_SPV awal dengan divisiAkses = "ALL"
+  // 2. Buat akun SPV awal dengan divisiAkses = "ALL"
   const passwordHash = await bcrypt.hash(adminPassword, 12);
 
   const adminUser = await prisma.user.upsert({
@@ -51,7 +51,7 @@ async function main() {
     update: {
       name: adminName,
       passwordHash,
-      role: "LEADER_SPV",
+      role: "SPV",
       divisionId: division.id,
       divisiAkses: "ALL",
       isActive: true,
@@ -61,7 +61,7 @@ async function main() {
       name: adminName,
       username: adminUsername,
       passwordHash,
-      role: "LEADER_SPV",
+      role: "SPV",
       divisionId: division.id,
       divisiAkses: "ALL",
       isActive: true,

@@ -5,7 +5,7 @@ import {
   requireLeaderSpv,
 } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
-import { deleteProofFileIfExists } from "@/lib/proof-storage";
+import { deleteProofFiles } from "@/lib/proof-storage";
 import { updateTaskSchema } from "@/lib/validations";
 
 interface RouteParams {
@@ -276,7 +276,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       await tx.task.delete({ where: { id: existing.id } });
     });
 
-    await deleteProofFileIfExists(existing.proofPhotoPath);
+    await deleteProofFiles(existing.proofPhotoPath);
 
     return NextResponse.json({ success: true });
   } catch (error) {

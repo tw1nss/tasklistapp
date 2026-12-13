@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { InvalidSessionCard } from "@/components/invalid-session-card";
+import { isAdminRole } from "@/lib/constants";
 import { getAuthenticatedUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export default async function DashboardLayout({
     return <InvalidSessionCard />;
   }
 
-  if (user.role !== "LEADER_SPV") {
+  if (!isAdminRole(user.role)) {
     redirect("/my-tasks");
   }
 

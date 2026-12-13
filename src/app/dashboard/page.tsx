@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { InvalidSessionCard } from "@/components/invalid-session-card";
+import { isAdminRole } from "@/lib/constants";
 import { getAuthenticatedUser } from "@/lib/session";
 import { DashboardClient } from "./dashboard-client";
 
@@ -12,7 +13,7 @@ export default async function DashboardHomePage() {
     return <InvalidSessionCard />;
   }
 
-  if (user.role !== "LEADER_SPV") {
+  if (!isAdminRole(user.role)) {
     redirect("/my-tasks");
   }
 

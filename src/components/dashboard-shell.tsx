@@ -16,12 +16,13 @@ import {
   X,
 } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
+import { formatRoleLabel, type UserRole } from "@/lib/constants";
 
 export interface DashboardShellUser {
   id: string;
   name: string;
   username: string;
-  role: "LEADER_SPV" | "STAFF";
+  role: UserRole;
   divisionId: string;
   divisionName: string;
   divisiAkses: string | null;
@@ -130,7 +131,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            <span>{user.role}</span>
+            <span>{formatRoleLabel(user.role)}</span>
           </div>
           <p className="mt-1 truncate text-sm font-bold text-slate-900">
             {user.name}

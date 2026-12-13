@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isAdminRole } from "@/lib/constants";
 import { addDaysToWibDate, formatWibDate } from "@/lib/date-time";
 import { getAuthenticatedUser } from "@/lib/session";
 import { ReportsClient } from "./reports-client";
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardReportsPage() {
   const user = await getAuthenticatedUser();
-  if (!user || user.role !== "LEADER_SPV") {
+  if (!user || !isAdminRole(user.role)) {
     redirect("/my-tasks");
   }
 

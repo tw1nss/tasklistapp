@@ -143,12 +143,34 @@ export async function queryReportData(
       where: {
         ...divisionWhere,
         ...(staffId ? { assignedTo: staffId } : {}),
-        dueAt: {
-          gte: range.startDate,
-          lte: range.endDate,
-        },
+        OR: [
+          {
+            dueAt: {
+              gte: range.startDate,
+              lte: range.endDate,
+            },
+          },
+          {
+            createdAt: {
+              gte: range.startDate,
+              lte: range.endDate,
+            },
+          },
+          {
+            completedAt: {
+              gte: range.startDate,
+              lte: range.endDate,
+            },
+          },
+          {
+            approvedAt: {
+              gte: range.startDate,
+              lte: range.endDate,
+            },
+          },
+        ],
       },
-      orderBy: [{ dueAt: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ approvedAt: "desc" }, { dueAt: "desc" }, { createdAt: "desc" }],
       include: {
         division: { select: { id: true, name: true } },
         assignee: {
@@ -189,10 +211,11 @@ export async function queryReportData(
 
   const detailedTasks = tasks.map((task) => {
     const isApproved = task.status === "APPROVED";
+    const completionRef = task.completedAt ?? task.approvedAt;
     const isOnTime =
       isApproved &&
-      task.completedAt !== null &&
-      task.completedAt.getTime() <= task.dueAt.getTime();
+      completionRef !== null &&
+      completionRef.getTime() <= task.dueAt.getTime();
     const isOverdue = !isApproved && task.dueAt.getTime() < now.getTime();
 
     if (isApproved) approvedCount += 1;

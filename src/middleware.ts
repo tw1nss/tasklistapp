@@ -5,7 +5,10 @@ import {
   shouldUseSecureCookie,
   verifySessionToken,
 } from "@/lib/auth";
-import { SESSION_COOKIE_NAME } from "@/lib/constants";
+import {
+  isAdminRole,
+  SESSION_COOKIE_NAME,
+} from "@/lib/constants";
 
 function buildPublicRedirectUrl(request: NextRequest, targetPath: string): URL {
   const forwardedProto = request.headers
@@ -98,7 +101,7 @@ export async function middleware(request: NextRequest) {
       return response;
     }
 
-    if (session.role !== "LEADER_SPV") {
+    if (!isAdminRole(session.role)) {
       return NextResponse.redirect(
         buildPublicRedirectUrl(request, "/my-tasks")
       );

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import { formatRoleLabel } from "@/lib/constants";
 
 interface DivisionOption {
   id: string;
@@ -38,6 +39,8 @@ interface ReviewTaskItem {
   completedAt: string | null;
   isOverdue: boolean;
   proofPhotoPath: string | null;
+  proofPaths?: string[];
+  proofUrls?: string[];
   proofUrl: string | null;
   staffNotes: string | null;
   revisionNotes: string | null;
@@ -317,7 +320,7 @@ export function DashboardClient({
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
             <ShieldCheck className="h-3.5 w-3.5" />
-            {userRole} •{" "}
+            {formatRoleLabel(userRole)} •{" "}
             {isAllDivisions
               ? "Akses Semua Divisi (ALL)"
               : `Divisi ${divisionName}`}
@@ -565,32 +568,59 @@ export function DashboardClient({
                       </div>
 
                       <div className="mt-4 grid gap-4 md:grid-cols-12">
-                        {/* Preview Foto Bukti */}
+                        {/* Preview Foto Bukti (Multi-Foto) */}
                         <div className="md:col-span-5">
-                          <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                            Foto Bukti Kerja
-                          </p>
-                          {task.proofUrl ? (
-                            <button
-                              type="button"
-                              onClick={() => setLightboxUrl(task.proofUrl)}
-                              className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950/5"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={task.proofUrl}
-                                alt={`Bukti kerja ${task.title}`}
-                                className="h-44 w-full object-cover transition group-hover:scale-[1.02]"
-                              />
-                              <span className="absolute bottom-2 right-2 rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-semibold text-white">
-                                Klik untuk perbesar
-                              </span>
-                            </button>
-                          ) : (
-                            <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">
-                              Foto bukti tidak tersedia
-                            </div>
-                          )}
+                          {(() => {
+                            const urls =
+                              task.proofUrls && task.proofUrls.length > 0
+                                ? task.proofUrls
+                                : task.proofUrl
+                                  ? [task.proofUrl]
+                                  : [];
+                            return (
+                              <>
+                                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+                                  Foto Bukti Kerja ({urls.length})
+                                </p>
+                                {urls.length > 0 ? (
+                                  <div
+                                    className={`grid gap-2 ${
+                                      urls.length === 1
+                                        ? "grid-cols-1"
+                                        : "grid-cols-2"
+                                    }`}
+                                  >
+                                    {urls.map((url, idx) => (
+                                      <button
+                                        key={url}
+                                        type="button"
+                                        onClick={() => setLightboxUrl(url)}
+                                        className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950/5"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={url}
+                                          alt={`Bukti kerja ${idx + 1} - ${task.title}`}
+                                          className={`w-full object-cover transition group-hover:scale-[1.02] ${
+                                            urls.length === 1
+                                              ? "h-44"
+                                              : "h-28"
+                                          }`}
+                                        />
+                                        <span className="absolute bottom-1.5 right-1.5 rounded-md bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                          #{idx + 1} Perbesar
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">
+                                    Foto bukti tidak tersedia
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
 
                         {/* Checklist + Catatan Staff */}

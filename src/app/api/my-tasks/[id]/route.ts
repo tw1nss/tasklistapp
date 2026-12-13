@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseJsonBody, requireAuthenticatedUser } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 import { staffTaskActionSchema } from "@/lib/validations";
 
 interface RouteParams {
@@ -39,6 +40,16 @@ const MY_TASK_INCLUDE = {
     orderBy: { id: "asc" as const },
   },
 };
+
+function formatTaskProofFields(proofPhotoPath: string | null) {
+  const proofPaths = parseProofPaths(proofPhotoPath);
+  const proofUrls = buildProofUrls(proofPhotoPath);
+  return {
+    proofPaths,
+    proofUrls,
+    proofUrl: proofUrls[0] ?? null,
+  };
+}
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
@@ -147,9 +158,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         task: {
           ...updated,
           isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
-          proofUrl: updated.proofPhotoPath
-            ? `/api/proofs/${updated.proofPhotoPath}`
-            : null,
+          ...formatTaskProofFields(updated.proofPhotoPath),
         },
       });
     }
@@ -200,9 +209,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         task: {
           ...updated,
           isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
-          proofUrl: updated.proofPhotoPath
-            ? `/api/proofs/${updated.proofPhotoPath}`
-            : null,
+          ...formatTaskProofFields(updated.proofPhotoPath),
         },
       });
     }
@@ -245,9 +252,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         task: {
           ...updated,
           isOverdue: updated.status !== "APPROVED" && updated.dueAt < new Date(),
-          proofUrl: updated.proofPhotoPath
-            ? `/api/proofs/${updated.proofPhotoPath}`
-            : null,
+          ...formatTaskProofFields(updated.proofPhotoPath),
         },
       });
     }
@@ -265,8 +270,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Validasi ketat TRD: wajib sudah ada foto bukti kerja
-    if (!existing.proofPhotoPath || existing.proofPhotoPath.trim() === "") {
+    // Validasi ketat TRD: wajib sudah ada minimal 1 foto bukti kerja
+    const existingProofPaths = parseProofPaths(existing.proofPhotoPath);
+    if (existingProofPaths.length === 0) {
       return NextResponse.json(
         {
           error:

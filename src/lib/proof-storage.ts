@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { parseProofPaths } from "@/lib/proof-paths";
 
 export const PROOFS_BASE_DIR = path.resolve(
   process.cwd(),
@@ -110,13 +111,16 @@ export function resolveSafeProofPath(segments: string[]): {
 export function buildProofRelativeSegments(
   divisionId: string,
   taskId: string,
-  now = new Date()
+  now = new Date(),
+  uniqueSuffix?: string | number
 ): string[] | null {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const yearMonth = `${year}-${month}`;
   const timestamp = now.getTime();
-  const fileName = `${taskId}_${timestamp}.webp`;
+  const suffixPart =
+    uniqueSuffix !== undefined ? `_${String(uniqueSuffix)}` : "";
+  const fileName = `${taskId}_${timestamp}${suffixPart}.webp`;
 
   const resolved = resolveSafeProofPath([divisionId, yearMonth, fileName]);
   if (!resolved) {
@@ -154,5 +158,12 @@ export async function deleteProofFileIfExists(
   } catch {
     // Abaikan jika file lama sudah tidak ada di disk
   }
+}
+
+export async function deleteProofFiles(
+  rawProofPhotoPath: string | null | undefined
+): Promise<void> {
+  const paths = parseProofPaths(rawProofPhotoPath);
+  await Promise.all(paths.map((p) => deleteProofFileIfExists(p)));
 }
 

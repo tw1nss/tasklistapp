@@ -28,10 +28,17 @@ import {
   Repeat,
   Send,
   Square,
+  Trash2,
   X,
 } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import {
+  formatRoleLabel,
+  isAdminRole,
+  MAX_PROOF_PHOTOS_PER_TASK,
+  type UserRole,
+} from "@/lib/constants";
 import { compressProofImage, formatFileSize } from "@/lib/image-compress";
 
 interface MyTaskChecklist {
@@ -57,11 +64,14 @@ interface MyTaskItem {
   dueAt: string;
   isOverdue: boolean;
   proofPhotoPath: string | null;
+  proofPaths?: string[];
+  proofUrls?: string[];
   proofUrl: string | null;
   staffNotes: string | null;
   revisionNotes: string | null;
   completedAt: string | null;
   approvedAt: string | null;
+  createdAt: string;
   division: { id: string; name: string };
   approver: { id: string; name: string } | null;
   template: { id: string; title: string; scheduleType: string } | null;
@@ -79,7 +89,7 @@ interface MyTasksClientProps {
     id: string;
     name: string;
     username: string;
-    role: "LEADER_SPV" | "STAFF";
+    role: UserRole;
     divisionName: string;
   };
 }
@@ -201,10 +211,14 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
     null
   );
   const [isUploadingProof, setIsUploadingProof] = useState(false);
+  const [deletingProofPath, setDeletingProofPath] = useState<string | null>(
+    null
+  );
   const [uploadMetaText, setUploadMetaText] = useState<string | null>(null);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   // Blocker Modal
   const [blockingTask, setBlockingTask] = useState<MyTaskItem | null>(null);
@@ -221,6 +235,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
   // Photo Lightbox Preview
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+  const hasAutoSelectedTab = useRef(false);
 
   const showToast = useCallback((type: "success" | "error", message: string) => {
     setToast({ type, message });
@@ -254,9 +269,43 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
         throw new Error(data?.error || "Gagal memuat daftar tugas Anda.");
       }
 
-      setTasks(data?.tasks ?? []);
+      const loadedTasks: MyTaskItem[] = data?.tasks ?? [];
+      const fetchedNow = Date.now();
+      setTasks(loadedTasks);
       setColleagues(data?.colleagues ?? []);
-      setNowMs(Date.now());
+      setNowMs(fetchedNow);
+
+      // Saat pertama kali buka /my-tasks, jika tab "Hari Ini" kosong namun ada tugas lain,
+      // otomatis arahkan ke tab yang berisi tugas agar Staff tidak melihat layar kosong.
+      if (!hasAutoSelectedTab.current && loadedTasks.length > 0) {
+        hasAutoSelectedTab.current = true;
+        const todayDate = new Date(fetchedNow);
+        const hasTodayTask = loadedTasks.some((t) => {
+          const due = new Date(t.dueAt);
+          const created = new Date(t.createdAt);
+          const overdue = t.status !== "APPROVED" && due.getTime() < fetchedNow;
+          return (
+            (isSameLocalDay(due, todayDate) ||
+              isSameLocalDay(created, todayDate) ||
+              overdue) &&
+            t.status !== "APPROVED" &&
+            t.status !== "WAITING_REVIEW"
+          );
+        });
+        if (!hasTodayTask) {
+          const hasRevision = loadedTasks.some((t) => t.status === "REVISION");
+          const hasInProgress = loadedTasks.some(
+            (t) => t.status === "IN_PROGRESS" || t.status === "BLOCKED"
+          );
+          if (hasRevision) {
+            setActiveFilter("revision");
+          } else if (hasInProgress) {
+            setActiveFilter("in_progress");
+          } else {
+            setActiveFilter("all");
+          }
+        }
+      }
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Gagal memuat daftar tugas.";
@@ -289,11 +338,13 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
     for (const task of tasks) {
       const dueDate = new Date(task.dueAt);
+      const createdDate = new Date(task.createdAt);
       const overdue = task.status !== "APPROVED" && dueDate.getTime() < nowMs;
       const isDueToday = isSameLocalDay(dueDate, todayDate);
+      const isCreatedToday = isSameLocalDay(createdDate, todayDate);
 
       if (
-        (isDueToday || overdue) &&
+        (isDueToday || isCreatedToday || overdue) &&
         task.status !== "APPROVED" &&
         task.status !== "WAITING_REVIEW"
       ) {
@@ -391,22 +442,57 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
     }
   }
 
+  function getTaskProofList(task: MyTaskItem): { path: string; url: string }[] {
+    const paths = task.proofPaths ?? [];
+    const urls = task.proofUrls ?? [];
+    if (paths.length > 0 && urls.length === paths.length) {
+      return paths.map((p, idx) => ({ path: p, url: urls[idx] }));
+    }
+    if (task.proofUrl && task.proofPhotoPath) {
+      return [{ path: task.proofPhotoPath, url: task.proofUrl }];
+    }
+    return [];
+  }
+
   async function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
-    const selectedFile = event.target.files?.[0];
+    const selectedFiles = Array.from(event.target.files ?? []);
     // Reset input value agar user bisa memilih ulang foto yang sama bila perlu
     event.target.value = "";
-    if (!selectedFile || !completingTask) return;
+    if (selectedFiles.length === 0 || !completingTask) return;
+
+    const currentPhotos = getTaskProofList(completingTask);
+    const remainingSlots = MAX_PROOF_PHOTOS_PER_TASK - currentPhotos.length;
+
+    if (remainingSlots <= 0) {
+      setModalError(
+        `Maksimal ${MAX_PROOF_PHOTOS_PER_TASK} foto bukti per tugas sudah tercapai.`
+      );
+      return;
+    }
+
+    if (selectedFiles.length > remainingSlots) {
+      setModalError(
+        `Sisa slot foto tinggal ${remainingSlots} lagi (maksimal ${MAX_PROOF_PHOTOS_PER_TASK} foto per tugas).`
+      );
+      return;
+    }
 
     setModalError(null);
     setUploadMetaText(null);
     setIsUploadingProof(true);
 
     try {
-      // Kompresi gambar di browser menggunakan Canvas API sebelum diunggah
-      const compressed = await compressProofImage(selectedFile);
-
+      let totalOriginal = 0;
+      let totalCompressed = 0;
       const formData = new FormData();
-      formData.append("file", compressed.file);
+
+      // Auto-kompresi seluruh foto di browser menggunakan Canvas API sebelum diunggah
+      for (const rawFile of selectedFiles) {
+        const compressed = await compressProofImage(rawFile);
+        totalOriginal += compressed.originalBytes;
+        totalCompressed += compressed.compressedBytes;
+        formData.append("files", compressed.file);
+      }
 
       const res = await fetch(`/api/tasks/${completingTask.id}/proof`, {
         method: "POST",
@@ -419,7 +505,11 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
         throw new Error(data?.error || "Gagal mengunggah foto bukti kerja.");
       }
 
-      const cacheBustedUrl = `${data.proofUrl}?v=${Date.now()}`;
+      const versionTag = Date.now();
+      const nextPaths: string[] = data.proofPaths ?? [];
+      const nextUrls: string[] = (data.proofUrls ?? []).map(
+        (u: string) => `${u}?v=${versionTag}`
+      );
 
       setTasks((prev) =>
         prev.map((t) =>
@@ -427,18 +517,31 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             ? {
                 ...t,
                 proofPhotoPath: data.proofPhotoPath,
-                proofUrl: cacheBustedUrl,
+                proofPaths: nextPaths,
+                proofUrls: nextUrls,
+                proofUrl: nextUrls[0] ?? null,
               }
             : t
         )
       );
 
+      const savedPct =
+        totalOriginal > 0
+          ? Math.max(
+              0,
+              Math.round(((totalOriginal - totalCompressed) / totalOriginal) * 100)
+            )
+          : 0;
+
       setUploadMetaText(
-        `Foto terkompresi ${formatFileSize(compressed.originalBytes)} → ${formatFileSize(
-          compressed.compressedBytes
-        )} (${compressed.width}×${compressed.height}px)`
+        `${selectedFiles.length} foto dikompresi: ${formatFileSize(
+          totalOriginal
+        )} → ${formatFileSize(totalCompressed)} (hemat ${savedPct}%)`
       );
-      showToast("success", "Foto bukti kerja berhasil diunggah.");
+      showToast(
+        "success",
+        `${selectedFiles.length} foto bukti berhasil diunggah (total ${nextPaths.length}/${MAX_PROOF_PHOTOS_PER_TASK}).`
+      );
     } catch (err) {
       setModalError(
         err instanceof Error
@@ -447,6 +550,47 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
       );
     } finally {
       setIsUploadingProof(false);
+    }
+  }
+
+  async function handleRemoveProofPhoto(taskId: string, photoPath: string) {
+    setModalError(null);
+    setDeletingProofPath(photoPath);
+    try {
+      const res = await fetch(
+        `/api/tasks/${taskId}/proof?path=${encodeURIComponent(photoPath)}`,
+        {
+          method: "DELETE",
+        }
+      );
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setModalError(data?.error || "Gagal menghapus foto bukti.");
+        return;
+      }
+
+      const nextPaths: string[] = data.proofPaths ?? [];
+      const nextUrls: string[] = data.proofUrls ?? [];
+
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                proofPhotoPath: data.proofPhotoPath ?? null,
+                proofPaths: nextPaths,
+                proofUrls: nextUrls,
+                proofUrl: nextUrls[0] ?? null,
+              }
+            : t
+        )
+      );
+      showToast("success", "Foto bukti berhasil dihapus.");
+    } catch {
+      setModalError("Koneksi terputus saat menghapus foto.");
+    } finally {
+      setDeletingProofPath(null);
     }
   }
 
@@ -465,8 +609,10 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
       return;
     }
 
-    if (!completingTask.proofPhotoPath) {
-      setModalError("Wajib mengunggah foto bukti kerja sebelum mengirim review.");
+    if (getTaskProofList(completingTask).length === 0) {
+      setModalError(
+        "Wajib mengunggah minimal 1 foto bukti kerja sebelum mengirim review."
+      );
       return;
     }
 
@@ -638,7 +784,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 {user.name}
               </h1>
               <p className="truncate text-xs font-medium text-slate-500">
-                {user.divisionName} • {user.role}
+                {user.divisionName} • {formatRoleLabel(user.role)}
               </p>
             </div>
           </div>
@@ -692,13 +838,13 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
       )}
 
       <main className="mx-auto max-w-xl space-y-4 px-4 pt-4">
-        {user.role === "LEADER_SPV" && (
+        {isAdminRole(user.role) && (
           <Link
             href="/dashboard"
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
           >
             <LayoutDashboard className="h-4 w-4" />
-            <span>Kembali ke Dashboard Leader/SPV</span>
+            <span>Kembali ke Dashboard SPV / Leader</span>
           </Link>
         )}
 
@@ -892,16 +1038,23 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                         Checklist: {checkedCount}/{task.checklists.length}
                       </span>
                     )}
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
-                        task.proofPhotoPath
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      <ImageIcon className="h-3.5 w-3.5" />
-                      {task.proofPhotoPath ? "Foto bukti siap" : "Belum ada foto"}
-                    </span>
+                    {(() => {
+                      const proofList = getTaskProofList(task);
+                      return (
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
+                            proofList.length > 0
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" />
+                          {proofList.length > 0
+                            ? `${proofList.length} foto bukti siap`
+                            : "Belum ada foto"}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {/* Catatan Revisi SPV bila REVISION */}
@@ -928,31 +1081,36 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                     </div>
                   )}
 
-                  {/* Proof Thumbnail Preview (jika sudah ada foto) */}
-                  {task.proofUrl && (
-                    <div className="mt-3">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewPhotoUrl(task.proofUrl)}
-                        className="group relative flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2 text-left transition hover:bg-slate-100"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={task.proofUrl}
-                          alt={`Bukti kerja ${task.title}`}
-                          className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-slate-800">
-                            Foto Bukti Kerja Terunggah
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            Ketuk untuk memperbesar foto
-                          </p>
+                  {/* Proof Thumbnail Gallery (Multi-Foto) */}
+                  {(() => {
+                    const proofList = getTaskProofList(task);
+                    if (proofList.length === 0) return null;
+                    return (
+                      <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                        <p className="mb-2 text-xs font-bold text-slate-700">
+                          Foto Bukti Kerja ({proofList.length}) — ketuk untuk
+                          perbesar
+                        </p>
+                        <div className="flex gap-2 overflow-x-auto pb-0.5">
+                          {proofList.map((photo, idx) => (
+                            <button
+                              key={photo.path}
+                              type="button"
+                              onClick={() => setPreviewPhotoUrl(photo.url)}
+                              className="relative shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={photo.url}
+                                alt={`Bukti kerja ${idx + 1} - ${task.title}`}
+                                className="h-16 w-16 object-cover"
+                              />
+                            </button>
+                          ))}
                         </div>
-                      </button>
-                    </div>
-                  )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Action Buttons (min-h-[44px]) */}
                   <div className="mt-4 border-t border-slate-100 pt-3">
@@ -1151,67 +1309,136 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 </div>
               )}
 
-              {/* 2. Upload Foto Bukti Kerja (Kamera Belakang + Canvas Compression) */}
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  {completingTask.checklists.length > 0 ? "2. " : "1. "}Foto
-                  Bukti Kerja (Wajib)
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Foto otomatis dikompresi di perangkat (maks 1280px, target
-                  &lt; 250KB) sebelum dikirim.
-                </p>
+              {/* 2. Upload Multi-Foto Bukti Kerja (Kamera Belakang + Galeri + Auto-Compress) */}
+              {(() => {
+                const uploadedPhotos = getTaskProofList(completingTask);
+                const canAddMore =
+                  uploadedPhotos.length < MAX_PROOF_PHOTOS_PER_TASK;
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handlePhotoSelected}
-                  disabled={isUploadingProof}
-                  className="sr-only"
-                />
-
-                <button
-                  type="button"
-                  disabled={isUploadingProof}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="mt-2.5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-400 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800 transition hover:bg-blue-100 disabled:opacity-60"
-                >
-                  {isUploadingProof ? (
-                    <>
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                      <span>Mengompresi &amp; Mengunggah Foto...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Camera className="h-5 w-5" />
-                      <span>
-                        {completingTask.proofPhotoPath
-                          ? "Ambil Ulang / Ganti Foto Bukti"
-                          : "Buka Kamera & Ambil Foto Bukti"}
+                return (
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {completingTask.checklists.length > 0 ? "2. " : "1. "}
+                        Foto Bukti Kerja (Min. 1, Maks.{" "}
+                        {MAX_PROOF_PHOTOS_PER_TASK})
+                      </h3>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                        {uploadedPhotos.length}/{MAX_PROOF_PHOTOS_PER_TASK} foto
                       </span>
-                    </>
-                  )}
-                </button>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Bisa unggah lebih dari 1 foto. Setiap foto otomatis
+                      dikompresi di HP (maks 1280px, WebP, target &lt; 180KB)
+                      agar hemat storage server.
+                    </p>
 
-                {uploadMetaText && (
-                  <p className="mt-2 text-xs font-semibold text-emerald-700">
-                    {uploadMetaText}
-                  </p>
-                )}
-
-                {completingTask.proofUrl && (
-                  <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={completingTask.proofUrl}
-                      alt="Preview bukti kerja"
-                      className="max-h-56 w-full object-contain bg-slate-900/5"
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handlePhotoSelected}
+                      disabled={isUploadingProof || !canAddMore}
+                      className="sr-only"
                     />
+                    <input
+                      ref={galleryInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handlePhotoSelected}
+                      disabled={isUploadingProof || !canAddMore}
+                      className="sr-only"
+                    />
+
+                    <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        disabled={isUploadingProof || !canAddMore}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-400 bg-blue-50 px-3.5 py-2.5 text-sm font-bold text-blue-800 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isUploadingProof ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Camera className="h-4 w-4 shrink-0" />
+                        )}
+                        <span>
+                          {isUploadingProof
+                            ? "Mengompresi..."
+                            : "Ambil dari Kamera"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isUploadingProof || !canAddMore}
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <ImageIcon className="h-4 w-4 shrink-0 text-blue-600" />
+                        <span>Pilih Galeri (Banyak)</span>
+                      </button>
+                    </div>
+
+                    {uploadMetaText && (
+                      <p className="mt-2 text-xs font-semibold text-emerald-700">
+                        {uploadMetaText}
+                      </p>
+                    )}
+
+                    {uploadedPhotos.length > 0 && (
+                      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {uploadedPhotos.map((photo, idx) => {
+                          const isDeletingThis =
+                            deletingProofPath === photo.path;
+                          return (
+                            <div
+                              key={photo.path}
+                              className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewPhotoUrl(photo.url)}
+                                className="block w-full"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={photo.url}
+                                  alt={`Foto bukti ${idx + 1}`}
+                                  className="h-28 w-full object-cover"
+                                />
+                              </button>
+                              <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                #{idx + 1}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isDeletingThis || isUploadingProof}
+                                onClick={() =>
+                                  void handleRemoveProofPhoto(
+                                    completingTask.id,
+                                    photo.path
+                                  )
+                                }
+                                aria-label={`Hapus foto bukti ${idx + 1}`}
+                                className="absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-lg bg-red-600/90 text-white shadow hover:bg-red-700 disabled:opacity-60"
+                              >
+                                {isDeletingThis ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               {/* 3. Catatan Hasil Kerja */}
               <div>
@@ -1243,7 +1470,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                   disabled={
                     isSubmittingReview ||
                     isUploadingProof ||
-                    !completingTask.proofPhotoPath ||
+                    getTaskProofList(completingTask).length === 0 ||
                     completingTask.checklists.some((c) => !c.isChecked)
                   }
                   className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"

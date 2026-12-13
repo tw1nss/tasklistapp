@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { verifySessionToken } from "@/lib/auth";
 import {
   SESSION_COOKIE_NAME,
+  USER_ROLES,
   type SessionPayload,
   type UserRole,
 } from "@/lib/constants";
@@ -65,13 +66,13 @@ export async function getAuthenticatedUser(): Promise<SafeUser | null> {
     return null;
   }
 
-  if (user.role !== "LEADER_SPV" && user.role !== "STAFF") {
+  if (!(USER_ROLES as readonly string[]).includes(user.role)) {
     return null;
   }
 
   return {
     ...user,
-    role: user.role,
+    role: user.role as UserRole,
   };
 }
 

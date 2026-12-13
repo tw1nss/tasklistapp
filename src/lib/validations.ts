@@ -47,33 +47,40 @@ export const createDivisionSchema = z.object({
 
 export const updateDivisionSchema = createDivisionSchema;
 
-export const createUserSchema = z.object({
-  name: z
-    .string({ required_error: "Nama lengkap wajib diisi" })
-    .trim()
-    .min(2, "Nama lengkap minimal 2 karakter")
-    .max(100, "Nama lengkap maksimal 100 karakter"),
-  username: z
-    .string({ required_error: "Username wajib diisi" })
-    .trim()
-    .min(3, "Username minimal 3 karakter")
-    .max(50, "Username maksimal 50 karakter")
-    .regex(
-      /^[a-zA-Z0-9._-]+$/,
-      "Username hanya boleh mengandung huruf, angka, titik, garis bawah, atau tanda hubung"
-    ),
-  password: z
-    .string({ required_error: "Password wajib diisi" })
-    .min(8, "Password minimal 8 karakter")
-    .max(128, "Password maksimal 128 karakter"),
-  role: userRoleSchema,
-  divisionId: z
-    .string({ required_error: "Divisi wajib dipilih" })
-    .trim()
-    .min(1, "Divisi wajib dipilih"),
-  divisiAkses: z.string().trim().nullable().optional(),
-  isActive: z.boolean().optional().default(true),
-});
+export const createUserSchema = z
+  .object({
+    name: z
+      .string({ required_error: "Nama lengkap wajib diisi" })
+      .trim()
+      .min(2, "Nama lengkap minimal 2 karakter")
+      .max(100, "Nama lengkap maksimal 100 karakter"),
+    username: z
+      .string({ required_error: "Username wajib diisi" })
+      .trim()
+      .min(3, "Username minimal 3 karakter")
+      .max(50, "Username maksimal 50 karakter")
+      .regex(
+        /^[a-zA-Z0-9._-]+$/,
+        "Username hanya boleh mengandung huruf, angka, titik, garis bawah, atau tanda hubung"
+      ),
+    password: z
+      .string({ required_error: "Password wajib diisi" })
+      .min(8, "Password minimal 8 karakter")
+      .max(128, "Password maksimal 128 karakter"),
+    role: userRoleSchema,
+    divisionId: z.string().trim().optional().nullable(),
+    divisiAkses: z.string().trim().nullable().optional(),
+    isActive: z.boolean().optional().default(true),
+  })
+  .superRefine((data, ctx) => {
+    if (data.role === "STAFF" && (!data.divisionId || !data.divisionId.trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["divisionId"],
+        message: "Divisi wajib dipilih untuk role Staff",
+      });
+    }
+  });
 
 export const updateUserSchema = z.object({
   name: z

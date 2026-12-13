@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import { formatRoleLabel } from "@/lib/constants";
 
 interface AuditLogEntry {
   id: string;
@@ -32,6 +33,7 @@ interface AuditTaskSummary {
   status: string;
   priority: string;
   dueAt: string;
+  proofUrls?: string[];
   proofUrl: string | null;
   staffNotes: string | null;
   revisionNotes: string | null;
@@ -247,19 +249,44 @@ export function TaskAuditDrawer({ taskId, onClose }: TaskAuditDrawerProps) {
                       ))}
                     </div>
                   )}
-                  {task.proofUrl && (
-                    <div className="mt-3 border-t border-slate-200 pt-3">
-                      <p className="mb-1.5 text-xs font-semibold text-slate-700">
-                        Foto Bukti Kerja:
-                      </p>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={task.proofUrl}
-                        alt={`Bukti kerja ${task.title}`}
-                        className="max-h-48 w-full rounded-lg border border-slate-200 bg-white object-contain"
-                      />
-                    </div>
-                  )}
+                  {(() => {
+                    const urls =
+                      task.proofUrls && task.proofUrls.length > 0
+                        ? task.proofUrls
+                        : task.proofUrl
+                          ? [task.proofUrl]
+                          : [];
+                    if (urls.length === 0) return null;
+                    return (
+                      <div className="mt-3 border-t border-slate-200 pt-3">
+                        <p className="mb-1.5 text-xs font-semibold text-slate-700">
+                          Foto Bukti Kerja ({urls.length}):
+                        </p>
+                        <div
+                          className={`grid gap-2 ${
+                            urls.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                          }`}
+                        >
+                          {urls.map((url, idx) => (
+                            <a
+                              key={url}
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block overflow-hidden rounded-lg border border-slate-200 bg-white"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={url}
+                                alt={`Bukti kerja ${idx + 1} - ${task.title}`}
+                                className="h-36 w-full object-contain bg-slate-950/5"
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -294,7 +321,8 @@ export function TaskAuditDrawer({ taskId, onClose }: TaskAuditDrawerProps) {
                           <p className="mt-1.5 text-xs font-semibold text-slate-800">
                             Oleh: {entry.actor.name}{" "}
                             <span className="font-normal text-slate-500">
-                              (@{entry.actor.username} • {entry.actor.role})
+                              (@{entry.actor.username} •{" "}
+                              {formatRoleLabel(entry.actor.role)})
                             </span>
                           </p>
 

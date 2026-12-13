@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
+import { formatRoleLabel, type UserRole } from "@/lib/constants";
 
 interface DivisionOption {
   id: string;
@@ -28,7 +29,7 @@ interface UserOption {
   id: string;
   name: string;
   username: string;
-  role: "LEADER_SPV" | "STAFF";
+  role: UserRole;
   divisionId: string;
   isActive: boolean;
 }
@@ -764,7 +765,7 @@ export function TasksClient({
                     ) : (
                       eligibleUsers.map((u) => (
                         <option key={u.id} value={u.id}>
-                          {u.name} ({u.role})
+                          {u.name} ({formatRoleLabel(u.role)})
                         </option>
                       ))
                     )}

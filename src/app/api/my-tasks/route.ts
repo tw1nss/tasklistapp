@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 
 const MY_TASK_INCLUDE = {
   division: {
@@ -67,11 +68,17 @@ export async function GET() {
     ]);
 
     const now = new Date();
-    const formattedTasks = tasks.map((task) => ({
-      ...task,
-      isOverdue: task.status !== "APPROVED" && task.dueAt < now,
-      proofUrl: task.proofPhotoPath ? `/api/proofs/${task.proofPhotoPath}` : null,
-    }));
+    const formattedTasks = tasks.map((task) => {
+      const proofPaths = parseProofPaths(task.proofPhotoPath);
+      const proofUrls = buildProofUrls(task.proofPhotoPath);
+      return {
+        ...task,
+        isOverdue: task.status !== "APPROVED" && task.dueAt < now,
+        proofPaths,
+        proofUrls,
+        proofUrl: proofUrls[0] ?? null,
+      };
+    });
 
     return NextResponse.json({
       tasks: formattedTasks,

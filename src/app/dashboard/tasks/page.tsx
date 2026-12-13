@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isAdminRole } from "@/lib/constants";
 import { getAuthenticatedUser } from "@/lib/session";
 import { TasksClient } from "./tasks-client";
 
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardTasksPage() {
   const user = await getAuthenticatedUser();
-  if (!user || user.role !== "LEADER_SPV") {
+  if (!user || !isAdminRole(user.role)) {
     redirect("/my-tasks");
   }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertDivisionAccess, requireLeaderSpv } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -82,13 +83,16 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       newValue: safeParseJson(log.newValue),
     }));
 
+    const proofPaths = parseProofPaths(task.proofPhotoPath);
+    const proofUrls = buildProofUrls(task.proofPhotoPath);
+
     return NextResponse.json({
       task: {
         ...task,
         isOverdue: task.status !== "APPROVED" && task.dueAt < new Date(),
-        proofUrl: task.proofPhotoPath
-          ? `/api/proofs/${task.proofPhotoPath}`
-          : null,
+        proofPaths,
+        proofUrls,
+        proofUrl: proofUrls[0] ?? null,
       },
       logs: formattedLogs,
     });

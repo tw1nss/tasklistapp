@@ -7,6 +7,7 @@ import {
   resolveDivisionScope,
   SAFE_USER_SELECT,
 } from "@/lib/api-auth";
+import { isAdminRole } from "@/lib/constants";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { createUserSchema, userRoleSchema } from "@/lib/validations";
@@ -36,7 +37,11 @@ export async function GET(request: NextRequest) {
     const users = await prisma.user.findMany({
       where: {
         ...(scope.divisionId ? { divisionId: scope.divisionId } : {}),
-        ...(parsedRole?.success ? { role: parsedRole.data } : {}),
+        ...(parsedRole?.success
+          ? parsedRole.data === "SPV"
+            ? { role: { in: ["SPV", "LEADER_SPV"] } }
+            : { role: parsedRole.data }
+          : {}),
         ...(statusParam === "active"
           ? { isActive: true }
           : statusParam === "inactive"
@@ -80,27 +85,14 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
-
-    // Cek pembatasan divisi untuk LEADER_SPV non-ALL
-    const divisionForbidden = assertDivisionAccess(ctx, data.divisionId);
-    if (divisionForbidden) return divisionForbidden;
-
-    const targetDivision = await prisma.division.findUnique({
-      where: { id: data.divisionId },
-      select: { id: true },
-    });
-
-    if (!targetDivision) {
-      return NextResponse.json(
-        { error: "Divisi yang dipilih tidak ditemukan." },
-        { status: 404 }
-      );
-    }
-
+    let resolvedDivisionId = data.divisionId?.trim() || "";
     let resolvedDivisiAkses: string | null = null;
 
-    if (data.role === "LEADER_SPV") {
-      const requestedAkses = data.divisiAkses?.trim() || data.divisionId;
+    if (isAdminRole(data.role)) {
+      const requestedAkses =
+        data.divisiAkses?.trim() ||
+        resolvedDivisionId ||
+        (ctx.isAllDivisions ? "ALL" : ctx.allowedDivisionId || ctx.user.divisionId);
 
       if (!ctx.isAllDivisions) {
         if (requestedAkses !== ctx.allowedDivisionId) {
@@ -113,8 +105,10 @@ export async function POST(request: NextRequest) {
           );
         }
         resolvedDivisiAkses = ctx.allowedDivisionId;
+        resolvedDivisionId = ctx.allowedDivisionId || ctx.user.divisionId;
       } else if (requestedAkses === "ALL") {
         resolvedDivisiAkses = "ALL";
+        resolvedDivisionId = resolvedDivisionId || ctx.user.divisionId;
       } else {
         const aksesDivision = await prisma.division.findUnique({
           where: { id: requestedAkses },
@@ -127,6 +121,30 @@ export async function POST(request: NextRequest) {
           );
         }
         resolvedDivisiAkses = aksesDivision.id;
+        resolvedDivisionId = aksesDivision.id;
+      }
+    } else {
+      // Role STAFF wajib memiliki divisionId valid dalam cakupan akses pembuat
+      if (!resolvedDivisionId) {
+        return NextResponse.json(
+          { error: "Divisi wajib dipilih untuk role Staff." },
+          { status: 400 }
+        );
+      }
+
+      const divisionForbidden = assertDivisionAccess(ctx, resolvedDivisionId);
+      if (divisionForbidden) return divisionForbidden;
+
+      const targetDivision = await prisma.division.findUnique({
+        where: { id: resolvedDivisionId },
+        select: { id: true },
+      });
+
+      if (!targetDivision) {
+        return NextResponse.json(
+          { error: "Divisi yang dipilih tidak ditemukan." },
+          { status: 404 }
+        );
       }
     }
 
@@ -139,7 +157,7 @@ export async function POST(request: NextRequest) {
           username: data.username,
           passwordHash,
           role: data.role,
-          divisionId: data.divisionId,
+          divisionId: resolvedDivisionId,
           divisiAkses: resolvedDivisiAkses,
           isActive: data.isActive,
           updatedBy: ctx.user.id,

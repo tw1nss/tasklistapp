@@ -8,8 +8,8 @@ export interface CompressedImageResult {
 }
 
 const MAX_LONGEST_SIDE = 1280;
-const INITIAL_QUALITY = 0.7;
-const TARGET_MAX_BYTES = 250 * 1024; // 250KB
+const INITIAL_QUALITY = 0.68;
+const TARGET_MAX_BYTES = 180 * 1024; // Target < 180KB per foto agar hemat storage server untuk multi-foto
 
 function loadImageElement(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

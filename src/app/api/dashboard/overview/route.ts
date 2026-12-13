@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireLeaderSpv, resolveDivisionScope } from "@/lib/api-auth";
 import { getWibDayRange } from "@/lib/date-time";
 import { prisma } from "@/lib/prisma";
+import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 
 const ACTIVE_WORKLOAD_STATUSES = [
   "PENDING",
@@ -200,17 +201,29 @@ export async function GET(request: NextRequest) {
       })
       .sort((a, b) => b.activeTotal - a.activeTotal || a.name.localeCompare(b.name));
 
-    const reviewQueue = reviewQueueRaw.map((task) => ({
-      ...task,
-      isOverdue: task.dueAt < now,
-      proofUrl: task.proofPhotoPath ? `/api/proofs/${task.proofPhotoPath}` : null,
-    }));
+    const reviewQueue = reviewQueueRaw.map((task) => {
+      const proofPaths = parseProofPaths(task.proofPhotoPath);
+      const proofUrls = buildProofUrls(task.proofPhotoPath);
+      return {
+        ...task,
+        isOverdue: task.dueAt < now,
+        proofPaths,
+        proofUrls,
+        proofUrl: proofUrls[0] ?? null,
+      };
+    });
 
-    const blockedTasks = blockedTasksRaw.map((task) => ({
-      ...task,
-      isOverdue: task.dueAt < now,
-      proofUrl: task.proofPhotoPath ? `/api/proofs/${task.proofPhotoPath}` : null,
-    }));
+    const blockedTasks = blockedTasksRaw.map((task) => {
+      const proofPaths = parseProofPaths(task.proofPhotoPath);
+      const proofUrls = buildProofUrls(task.proofPhotoPath);
+      return {
+        ...task,
+        isOverdue: task.dueAt < now,
+        proofPaths,
+        proofUrls,
+        proofUrl: proofUrls[0] ?? null,
+      };
+    });
 
     return NextResponse.json({
       kpi: {
