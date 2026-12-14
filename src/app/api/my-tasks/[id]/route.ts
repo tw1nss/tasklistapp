@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseJsonBody, requireAuthenticatedUser } from "@/lib/api-auth";
-import { computeDccSummary } from "@/lib/dcc-filters";
+import { checkDccItemCompleteness, computeDccSummary } from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 import { staffTaskActionSchema } from "@/lib/validations";
@@ -280,18 +280,6 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Validasi ketat TRD: wajib sudah ada minimal 1 foto bukti kerja
-    const existingProofPaths = parseProofPaths(existing.proofPhotoPath);
-    if (existingProofPaths.length === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "Foto bukti kerja wajib diunggah sebelum menyelesaikan tugas.",
-        },
-        { status: 400 }
-      );
-    }
-
     // Validasi ketat TRD: wajib semua TaskChecklist tercentang
     const uncheckedItems = existing.checklists.filter((c) => !c.isChecked);
     if (uncheckedItems.length > 0) {
@@ -303,15 +291,46 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Validasi ketat DCC: wajib semua DccTaskItem sudah diisi Qty Fisik (Actual)
     if (existing.taskType === "DCC") {
-      const uncountedDccItems = existing.dccItems.filter(
-        (item) => !item.isCounted || item.actualQty === null
-      );
-      if (uncountedDccItems.length > 0) {
+      // Validasi ketat Input DCC: setiap SKU wajib lengkap (SLOC Actual, Expired Date, Fisik Good/Bad/Sales, Label Barcode & SLOC, minimal Evidence 1)
+      if (existing.dccItems.length === 0) {
+        return NextResponse.json(
+          { error: "Tugas DCC tidak memiliki item SKU untuk dikirim." },
+          { status: 400 }
+        );
+      }
+
+      const incompleteDetails: string[] = [];
+      for (const item of existing.dccItems) {
+        const check = checkDccItemCompleteness(item);
+        if (!check.complete) {
+          incompleteDetails.push(
+            `${item.skuNumber} (${item.rackName}): belum isi ${check.missingFields.join(", ")}`
+          );
+        }
+      }
+
+      if (incompleteDetails.length > 0) {
+        const preview = incompleteDetails.slice(0, 2).join(" • ");
+        const extra =
+          incompleteDetails.length > 2
+            ? ` (+${incompleteDetails.length - 2} SKU lainnya)`
+            : "";
         return NextResponse.json(
           {
-            error: `Masih ada ${uncountedDccItems.length} item DCC yang belum diisi Qty Fisiknya.`,
+            error: `Masih ada ${incompleteDetails.length} item DCC yang belum lengkap. ${preview}${extra}`,
+          },
+          { status: 400 }
+        );
+      }
+    } else {
+      // Validasi ketat tugas reguler: wajib sudah ada minimal 1 foto bukti kerja
+      const existingProofPaths = parseProofPaths(existing.proofPhotoPath);
+      if (existingProofPaths.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "Foto bukti kerja wajib diunggah sebelum menyelesaikan tugas.",
           },
           { status: 400 }
         );

@@ -1164,7 +1164,7 @@ function mapMsltcRow(row: Record<string, unknown>, syncedAt: Date) {
 }
 
 function mapRackMasterRow(row: Record<string, unknown>, syncedAt: Date) {
-  const { mapped, extras } = extractFields(row, {
+  const { mapped } = extractFields(row, {
     rackName: [
       "rack_name",
       "rack",
@@ -1177,7 +1177,23 @@ function mapRackMasterRow(row: Record<string, unknown>, syncedAt: Date) {
     aisle: ["aisle", "lorong", "row"],
     level: ["level", "tier", "floor", "lantai"],
     locationName: ["location_name", "location", "warehouse", "warehouse_name"],
-    slocCode: ["sloc_code", "sloc", "storage_location"],
+    slocCode: [
+      "sloc_code",
+      "sloc",
+      "storage_location",
+      "sloc_name",
+      "rack_sloc",
+    ],
+    rackStorageName: [
+      "rack_storage_name",
+      "storage_name",
+      "storage_type",
+      "rack_storage",
+      "storage_room",
+      "room_type",
+      "temperature_zone",
+      "storage",
+    ],
   });
 
   return {
@@ -1187,7 +1203,8 @@ function mapRackMasterRow(row: Record<string, unknown>, syncedAt: Date) {
     level: toNullableString(mapped.level),
     locationName: toNullableString(mapped.locationName),
     slocCode: toNullableString(mapped.slocCode),
-    rawJson: JSON.stringify(extras),
+    rackStorageName: toNullableString(mapped.rackStorageName),
+    rawJson: JSON.stringify(row),
     syncedAt,
   };
 }

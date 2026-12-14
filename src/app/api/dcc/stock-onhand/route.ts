@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaderSpv } from "@/lib/api-auth";
-import { buildStockOnhandWhere, parseNumericParam } from "@/lib/dcc-filters";
+import {
+  buildMsltcLookup,
+  buildRackLookup,
+  buildStockOnhandWhere,
+  parseNumericParam,
+  resolveMsltcMeta,
+  resolveRackMeta,
+} from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import { safeParseRawJson } from "@/lib/superset-sync";
 
@@ -13,7 +20,8 @@ export async function GET(request: NextRequest) {
 
     const params = request.nextUrl.searchParams;
     const rawPage = Number(params.get("page") || "1");
-    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const page =
+      Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
 
     const rawPageSize = Number(params.get("pageSize") || "25");
     const pageSize = (ALLOWED_PAGE_SIZES as readonly number[]).includes(
@@ -47,9 +55,8 @@ export async function GET(request: NextRequest) {
       distinctStatuses,
       distinctCategories,
       distinctZones,
+      distinctRackSlocs,
       distinctMasterRacks,
-      slocMasters,
-      distinctStockSlocs,
       distinctMsltcStatuses,
     ] = await Promise.all([
       prisma.stockOnhand.count({ where }),
@@ -87,27 +94,25 @@ export async function GET(request: NextRequest) {
         select: { l1CategoryName: true },
         orderBy: { l1CategoryName: "asc" },
       }),
+      // Dropdown Zona diambil dari data unik di RackMaster
       prisma.rackMaster.findMany({
         where: { zone: { not: null } },
         distinct: ["zone"],
         select: { zone: true },
         orderBy: { zone: "asc" },
       }),
+      // Dropdown SLOC diambil dari data unik slocCode di RackMaster
+      prisma.rackMaster.findMany({
+        where: { slocCode: { not: null } },
+        distinct: ["slocCode"],
+        select: { slocCode: true },
+        orderBy: { slocCode: "asc" },
+      }),
       prisma.rackMaster.findMany({
         distinct: ["rackName"],
         select: { rackName: true },
         orderBy: { rackName: "asc" },
         take: 500,
-      }),
-      prisma.slocMaster.findMany({
-        orderBy: { slocCode: "asc" },
-        select: { slocCode: true, slocName: true, category: true },
-      }),
-      prisma.stockOnhand.findMany({
-        where: { sloc: { not: null } },
-        distinct: ["sloc"],
-        select: { sloc: true },
-        orderBy: { sloc: "asc" },
       }),
       prisma.msltcItem.findMany({
         where: { statusMsltc: { not: null } },
@@ -117,7 +122,7 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // Enrich halaman saat ini (maks 100 baris) dengan info MSLTC & SLOC/RackMaster
+    // Enrich halaman saat ini dengan detail rak/SLOC dari RackMaster & expired/remainingDays dari MsltcItem
     const pageSkus = Array.from(
       new Set(itemsRaw.map((item) => item.skuNumber).filter(Boolean))
     );
@@ -131,6 +136,7 @@ export async function GET(request: NextRequest) {
             where: { skuNumber: { in: pageSkus } },
             select: {
               skuNumber: true,
+              rackName: true,
               expiredDate: true,
               remainingDays: true,
               statusMsltc: true,
@@ -140,42 +146,34 @@ export async function GET(request: NextRequest) {
       pageRacks.length > 0
         ? prisma.rackMaster.findMany({
             where: { rackName: { in: pageRacks } },
-            select: { rackName: true, zone: true, slocCode: true },
+            select: {
+              rackName: true,
+              locationName: true,
+              zone: true,
+              aisle: true,
+              level: true,
+              slocCode: true,
+              rackStorageName: true,
+              rawJson: true,
+            },
           })
         : Promise.resolve([]),
     ]);
 
-    const msltcBySku = new Map<
-      string,
-      {
-        expiredDate: string | null;
-        remainingDays: number | null;
-        statusMsltc: string | null;
-      }
-    >();
-    for (const m of matchedMsltc) {
-      const prev = msltcBySku.get(m.skuNumber);
-      if (
-        !prev ||
-        (m.remainingDays !== null &&
-          (prev.remainingDays === null || m.remainingDays < prev.remainingDays))
-      ) {
-        msltcBySku.set(m.skuNumber, {
-          expiredDate: m.expiredDate,
-          remainingDays: m.remainingDays,
-          statusMsltc: m.statusMsltc,
-        });
-      }
-    }
-
-    const rackByName = new Map(matchedRacks.map((r) => [r.rackName, r]));
-    const slocByCode = new Map(slocMasters.map((s) => [s.slocCode, s]));
+    const rackLookup = buildRackLookup(matchedRacks);
+    const msltcLookup = buildMsltcLookup(matchedMsltc);
 
     const items = itemsRaw.map((item) => {
-      const rackMeta = rackByName.get(item.rackName);
-      const effectiveSloc = item.sloc || rackMeta?.slocCode || null;
-      const slocMeta = effectiveSloc ? slocByCode.get(effectiveSloc) : null;
-      const msltcMeta = msltcBySku.get(item.skuNumber) ?? null;
+      const rackMeta = resolveRackMeta(
+        rackLookup,
+        item.rackName,
+        item.locationName
+      );
+      const msltcMeta = resolveMsltcMeta(
+        msltcLookup,
+        item.skuNumber,
+        item.rackName
+      );
 
       return {
         id: item.id,
@@ -188,30 +186,23 @@ export async function GET(request: NextRequest) {
         l1CategoryName: item.l1CategoryName ?? null,
         qty: item.qty,
         sohLatestTimestamp: item.sohLatestTimestamp ?? null,
-        sloc: effectiveSloc,
-        slocName: slocMeta?.slocName ?? null,
-        slocCategory: slocMeta?.category ?? null,
+        sloc: rackMeta?.slocCode ?? null,
+        slocName: rackMeta?.rackStorageName ?? null,
+        slocCategory: rackMeta?.zone ?? null,
         rackZone: rackMeta?.zone ?? null,
+        rackAisle: rackMeta?.aisle ?? null,
+        rackLevel: rackMeta?.level ?? null,
+        rackStorageName: rackMeta?.rackStorageName ?? null,
         msltc: msltcMeta,
         rawData: safeParseRawJson(item.rawJson),
         syncedAt: item.syncedAt.toISOString(),
       };
     });
 
-    const slocOptionSet = new Map<string, string>();
-    for (const s of slocMasters) {
-      if (s.slocCode) {
-        slocOptionSet.set(
-          s.slocCode,
-          s.slocName ? `${s.slocCode} — ${s.slocName}` : s.slocCode
-        );
-      }
-    }
-    for (const s of distinctStockSlocs) {
-      if (s.sloc && !slocOptionSet.has(s.sloc)) {
-        slocOptionSet.set(s.sloc, s.sloc);
-      }
-    }
+    const slocOptions = distinctRackSlocs
+      .map((s) => s.slocCode?.trim() || "")
+      .filter(Boolean)
+      .map((code) => ({ code, label: code }));
 
     const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
     const latestRowSync =
@@ -242,10 +233,7 @@ export async function GET(request: NextRequest) {
         masterRacks: distinctMasterRacks
           .map((r) => r.rackName)
           .filter(Boolean),
-        slocs: Array.from(slocOptionSet.entries()).map(([code, label]) => ({
-          code,
-          label,
-        })),
+        slocs: slocOptions,
         msltcStatuses: distinctMsltcStatuses
           .map((m) => m.statusMsltc)
           .filter((s): s is string => Boolean(s)),
@@ -266,4 +254,3 @@ export async function GET(request: NextRequest) {
     );
   }
 }
-

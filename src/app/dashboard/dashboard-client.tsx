@@ -583,19 +583,42 @@ export function DashboardClient({
                       </div>
 
                       <div className="mt-4 grid gap-4 md:grid-cols-12">
-                        {/* Preview Foto Bukti (Multi-Foto) */}
+                        {/* Preview Foto Bukti (Multi-Foto / Evidence DCC) */}
                         <div className="md:col-span-5">
                           {(() => {
-                            const urls =
+                            const generalUrls =
                               task.proofUrls && task.proofUrls.length > 0
                                 ? task.proofUrls
                                 : task.proofUrl
                                   ? [task.proofUrl]
                                   : [];
+                            const dccEvidenceUrls =
+                              task.taskType === "DCC"
+                                ? (task.dccItems ?? []).flatMap((it) => {
+                                    const list: string[] = [];
+                                    if (it.evidencePhoto1) {
+                                      list.push(
+                                        `/api/proofs/${it.evidencePhoto1}`
+                                      );
+                                    }
+                                    if (it.evidencePhoto2) {
+                                      list.push(
+                                        `/api/proofs/${it.evidencePhoto2}`
+                                      );
+                                    }
+                                    return list;
+                                  })
+                                : [];
+                            const urls =
+                              generalUrls.length > 0
+                                ? generalUrls
+                                : dccEvidenceUrls;
                             return (
                               <>
                                 <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                                  Foto Bukti Kerja ({urls.length})
+                                  {task.taskType === "DCC"
+                                    ? `Foto Evidence DCC (${urls.length})`
+                                    : `Foto Bukti Kerja (${urls.length})`}
                                 </p>
                                 {urls.length > 0 ? (
                                   <div
@@ -605,7 +628,7 @@ export function DashboardClient({
                                         : "grid-cols-2"
                                     }`}
                                   >
-                                    {urls.map((url, idx) => (
+                                    {urls.slice(0, 6).map((url, idx) => (
                                       <button
                                         key={url}
                                         type="button"
@@ -629,8 +652,10 @@ export function DashboardClient({
                                     ))}
                                   </div>
                                 ) : (
-                                  <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">
-                                    Foto bukti tidak tersedia
+                                  <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 text-center text-xs text-slate-500">
+                                    {task.taskType === "DCC"
+                                      ? "Tidak ada foto evidence (opsional bila Fisik Bad = 0)"
+                                      : "Foto bukti tidak tersedia"}
                                   </div>
                                 )}
                               </>
@@ -681,7 +706,7 @@ export function DashboardClient({
                         </div>
                       </div>
 
-                      {/* Tabel Perbandingan DCC (System vs Actual vs Variance) */}
+                      {/* Tabel Perbandingan DCC (System vs Actual vs Variance + Evidence) */}
                       {task.taskType === "DCC" &&
                         task.dccItems &&
                         task.dccItems.length > 0 && (
@@ -689,6 +714,7 @@ export function DashboardClient({
                             <DccComparisonTable
                               items={task.dccItems}
                               summary={task.dccSummary}
+                              onPreviewPhoto={(url) => setLightboxUrl(url)}
                             />
                           </div>
                         )}

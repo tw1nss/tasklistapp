@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { parseJsonBody, requireAuthenticatedUser } from "@/lib/api-auth";
 import { MAX_PROOF_PHOTOS_PER_TASK } from "@/lib/constants";
+import { checkDccItemCompleteness, computeDccSummary } from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import {
   buildProofUrls,
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       where: { id },
       select: {
         id: true,
+        taskType: true,
         divisionId: true,
         assignedTo: true,
         status: true,
@@ -87,6 +89,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
+    const dccItemIdRaw = formData.get("dccItemId");
+    const evidenceSlotRaw = formData.get("evidenceSlot");
+    const dccItemId =
+      typeof dccItemIdRaw === "string" ? dccItemIdRaw.trim() : "";
+    const evidenceSlot =
+      typeof evidenceSlotRaw === "string" ? evidenceSlotRaw.trim() : "";
+
     const multiEntries = formData.getAll("files");
     const singleEntries = formData.getAll("file");
     const rawFiles = [...multiEntries, ...singleEntries].filter(
@@ -100,6 +109,186 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
+    // Mode khusus Evidence 1 / Evidence 2 untuk item DCC
+    if (dccItemId) {
+      if (existing.taskType !== "DCC") {
+        return NextResponse.json(
+          { error: "Upload evidence item hanya berlaku untuk tugas DCC." },
+          { status: 400 }
+        );
+      }
+      if (evidenceSlot !== "1" && evidenceSlot !== "2") {
+        return NextResponse.json(
+          { error: "Slot evidence tidak valid. Gunakan 1 atau 2." },
+          { status: 400 }
+        );
+      }
+
+      const targetItem = await prisma.dccTaskItem.findFirst({
+        where: { id: dccItemId, taskId: existing.id },
+      });
+      if (!targetItem) {
+        return NextResponse.json(
+          { error: "Item DCC tidak ditemukan pada tugas ini." },
+          { status: 404 }
+        );
+      }
+
+      const fileEntry = rawFiles[0];
+      if (fileEntry.size === 0) {
+        return NextResponse.json(
+          { error: "File foto kosong. Silakan ambil foto ulang." },
+          { status: 400 }
+        );
+      }
+      if (fileEntry.size > MAX_PROOF_SIZE_BYTES) {
+        return NextResponse.json(
+          {
+            error:
+              "Ukuran foto melebihi batas maksimal 2MB. Pastikan kompresi aktif.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const declaredMime = (fileEntry.type || "").toLowerCase().trim();
+      if (
+        declaredMime &&
+        !(ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(declaredMime)
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Format file tidak didukung. Gunakan gambar WebP, JPEG, atau PNG.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const buffer = Buffer.from(await fileEntry.arrayBuffer());
+      const detectedMime = detectImageMimeFromMagicBytes(buffer);
+      if (!detectedMime) {
+        return NextResponse.json(
+          {
+            error:
+              "Isi file tidak valid sebagai gambar (WebP, JPEG, atau PNG).",
+          },
+          { status: 400 }
+        );
+      }
+
+      const uniqueTag = `ev${evidenceSlot}_${crypto.randomBytes(3).toString("hex")}`;
+      const segments = buildProofRelativeSegments(
+        existing.divisionId,
+        existing.id,
+        new Date(),
+        uniqueTag
+      );
+      if (!segments) {
+        return NextResponse.json(
+          { error: "Path penyimpanan foto evidence tidak valid." },
+          { status: 400 }
+        );
+      }
+
+      const saved = await saveProofFile(segments, buffer);
+      const oldPhotoPath =
+        evidenceSlot === "1"
+          ? targetItem.evidencePhoto1
+          : targetItem.evidencePhoto2;
+
+      try {
+        const result = await prisma.$transaction(async (tx) => {
+          const nextEv1 =
+            evidenceSlot === "1"
+              ? saved.relativePath
+              : targetItem.evidencePhoto1;
+          const nextEv2 =
+            evidenceSlot === "2"
+              ? saved.relativePath
+              : targetItem.evidencePhoto2;
+
+          const completeness = checkDccItemCompleteness({
+            slocActualStatus: targetItem.slocActualStatus,
+            expiredDate: targetItem.expiredDate,
+            fisikGood: targetItem.fisikGood,
+            fisikBad: targetItem.fisikBad,
+            badReason: targetItem.badReason,
+            salesQty: targetItem.salesQty,
+            labelBarcodeProduct: targetItem.labelBarcodeProduct,
+            labelSloc: targetItem.labelSloc,
+            evidencePhoto1: nextEv1,
+          });
+
+          const updatedItem = await tx.dccTaskItem.update({
+            where: { id: targetItem.id },
+            data: {
+              evidencePhoto1: nextEv1,
+              evidencePhoto2: nextEv2,
+              isCounted: completeness.complete,
+            },
+          });
+
+          await tx.task.update({
+            where: { id: existing.id },
+            data: { updatedBy: user.id },
+          });
+
+          await tx.taskAuditLog.create({
+            data: {
+              taskId: existing.id,
+              action: "EDITED",
+              actorId: user.id,
+              oldValue: oldPhotoPath
+                ? JSON.stringify({
+                    skuNumber: targetItem.skuNumber,
+                    evidenceSlot,
+                    previousPath: oldPhotoPath,
+                  })
+                : null,
+              newValue: JSON.stringify({
+                skuNumber: targetItem.skuNumber,
+                rackName: targetItem.rackName,
+                evidenceSlot,
+                path: saved.relativePath,
+                sizeBytes: buffer.length,
+              }),
+              notes: `Staff mengunggah Evidence ${evidenceSlot} untuk SKU ${targetItem.skuNumber} (${targetItem.rackName})`,
+            },
+          });
+
+          const freshItems = await tx.dccTaskItem.findMany({
+            where: { taskId: existing.id },
+            orderBy: [{ rackName: "asc" }, { skuNumber: "asc" }],
+          });
+
+          return { updatedItem, freshItems };
+        });
+
+        if (oldPhotoPath && oldPhotoPath !== saved.relativePath) {
+          await deleteProofFileIfExists(oldPhotoPath);
+        }
+
+        return NextResponse.json(
+          {
+            evidenceSlot,
+            path: saved.relativePath,
+            url: `/api/proofs/${saved.relativePath}`,
+            mimeType: detectedMime,
+            sizeBytes: buffer.length,
+            dccItem: result.updatedItem,
+            dccItems: result.freshItems,
+            dccSummary: computeDccSummary(result.freshItems),
+          },
+          { status: 201 }
+        );
+      } catch (err) {
+        await deleteProofFileIfExists(saved.relativePath);
+        throw err;
+      }
+    }
+
+    // Mode standar multi-foto untuk tugas reguler (GENERAL)
     const existingPaths = parseProofPaths(existing.proofPhotoPath);
     if (existingPaths.length + rawFiles.length > MAX_PROOF_PHOTOS_PER_TASK) {
       return NextResponse.json(
@@ -272,6 +461,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       where: { id },
       select: {
         id: true,
+        taskType: true,
         assignedTo: true,
         status: true,
         proofPhotoPath: true,
@@ -287,7 +477,10 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     if (existing.assignedTo !== user.id) {
       return NextResponse.json(
-        { error: "Akses ditolak. Hanya PIC tugas yang dapat menghapus foto bukti." },
+        {
+          error:
+            "Akses ditolak. Hanya PIC tugas yang dapat menghapus foto bukti.",
+        },
         { status: 403 }
       );
     }
@@ -307,19 +500,115 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     let targetPath = request.nextUrl.searchParams.get("path")?.trim() || "";
-    if (!targetPath) {
+    let dccItemId = request.nextUrl.searchParams.get("dccItemId")?.trim() || "";
+    let evidenceSlot =
+      request.nextUrl.searchParams.get("evidenceSlot")?.trim() || "";
+
+    if (!targetPath && !dccItemId) {
       const bodyResult = await parseJsonBody(request);
       if (
         bodyResult.ok &&
         typeof bodyResult.data === "object" &&
-        bodyResult.data !== null &&
-        "path" in bodyResult.data &&
-        typeof (bodyResult.data as { path?: unknown }).path === "string"
+        bodyResult.data !== null
       ) {
-        targetPath = ((bodyResult.data as { path: string }).path || "").trim();
+        const obj = bodyResult.data as Record<string, unknown>;
+        if (typeof obj.path === "string") targetPath = obj.path.trim();
+        if (typeof obj.dccItemId === "string") dccItemId = obj.dccItemId.trim();
+        if (typeof obj.evidenceSlot === "string") {
+          evidenceSlot = obj.evidenceSlot.trim();
+        }
       }
     }
 
+    // Hapus foto Evidence 1 / Evidence 2 pada item DCC
+    if (dccItemId) {
+      if (evidenceSlot !== "1" && evidenceSlot !== "2") {
+        return NextResponse.json(
+          { error: "Slot evidence tidak valid. Gunakan 1 atau 2." },
+          { status: 400 }
+        );
+      }
+
+      const targetItem = await prisma.dccTaskItem.findFirst({
+        where: { id: dccItemId, taskId: existing.id },
+      });
+      if (!targetItem) {
+        return NextResponse.json(
+          { error: "Item DCC tidak ditemukan pada tugas ini." },
+          { status: 404 }
+        );
+      }
+
+      const oldPath =
+        evidenceSlot === "1"
+          ? targetItem.evidencePhoto1
+          : targetItem.evidencePhoto2;
+      if (!oldPath) {
+        return NextResponse.json(
+          { error: "Foto evidence tidak ditemukan pada slot ini." },
+          { status: 404 }
+        );
+      }
+
+      const freshItems = await prisma.$transaction(async (tx) => {
+        const nextEv1 = evidenceSlot === "1" ? null : targetItem.evidencePhoto1;
+        const nextEv2 = evidenceSlot === "2" ? null : targetItem.evidencePhoto2;
+        const completeness = checkDccItemCompleteness({
+          slocActualStatus: targetItem.slocActualStatus,
+          expiredDate: targetItem.expiredDate,
+          fisikGood: targetItem.fisikGood,
+          fisikBad: targetItem.fisikBad,
+          badReason: targetItem.badReason,
+          salesQty: targetItem.salesQty,
+          labelBarcodeProduct: targetItem.labelBarcodeProduct,
+          labelSloc: targetItem.labelSloc,
+          evidencePhoto1: nextEv1,
+        });
+
+        await tx.dccTaskItem.update({
+          where: { id: targetItem.id },
+          data: {
+            evidencePhoto1: nextEv1,
+            evidencePhoto2: nextEv2,
+            isCounted: completeness.complete,
+          },
+        });
+
+        await tx.task.update({
+          where: { id: existing.id },
+          data: { updatedBy: user.id },
+        });
+
+        await tx.taskAuditLog.create({
+          data: {
+            taskId: existing.id,
+            action: "EDITED",
+            actorId: user.id,
+            oldValue: JSON.stringify({
+              skuNumber: targetItem.skuNumber,
+              evidenceSlot,
+              removedPath: oldPath,
+            }),
+            newValue: null,
+            notes: `Staff menghapus Evidence ${evidenceSlot} untuk SKU ${targetItem.skuNumber}`,
+          },
+        });
+
+        return tx.dccTaskItem.findMany({
+          where: { taskId: existing.id },
+          orderBy: [{ rackName: "asc" }, { skuNumber: "asc" }],
+        });
+      });
+
+      await deleteProofFileIfExists(oldPath);
+
+      return NextResponse.json({
+        dccItems: freshItems,
+        dccSummary: computeDccSummary(freshItems),
+      });
+    }
+
+    // Mode standar: hapus foto bukti tugas reguler
     if (!targetPath) {
       return NextResponse.json(
         { error: "Path foto yang akan dihapus wajib diisi." },

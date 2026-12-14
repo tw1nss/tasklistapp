@@ -33,6 +33,7 @@ interface MasterItem {
   aisle?: string | null;
   level?: string | null;
   locationName?: string | null;
+  rackStorageName?: string | null;
   rawData: Record<string, unknown>;
   syncedAt: string;
 }
@@ -387,6 +388,7 @@ export function DccMastersClient() {
                       <th className="px-4 py-3">Level</th>
                       <th className="px-4 py-3">Location</th>
                       <th className="px-4 py-3">SLOC Code</th>
+                      <th className="px-4 py-3">Storage / Room</th>
                       <th className="px-4 py-3 text-right">Detail</th>
                     </tr>
                   </thead>
@@ -410,6 +412,9 @@ export function DccMastersClient() {
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-blue-700">
                           {item.slocCode || "-"}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-700">
+                          {item.rackStorageName || "-"}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <button

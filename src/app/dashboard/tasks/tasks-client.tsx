@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
-  Boxes,
   CalendarClock,
   CheckCircle2,
   CheckSquare,
@@ -17,7 +17,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { CreateDccTaskModal } from "@/components/create-dcc-task-modal";
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import { formatRoleLabel, type UserRole } from "@/lib/constants";
@@ -158,19 +157,24 @@ export function TasksClient({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Delete Modal
+  // Delete Modal & Bulk Delete
   const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
-  // Audit Log Drawer & Modal Tugas DCC
+  // Audit Log Drawer
   const [auditTaskId, setAuditTaskId] = useState<string | null>(null);
-  const [dccModalOpen, setDccModalOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
+      params.set("taskType", "GENERAL");
       if (divisionFilter) params.set("divisionId", divisionFilter);
       if (statusFilter) params.set("status", statusFilter);
       if (priorityFilter) params.set("priority", priorityFilter);
@@ -202,9 +206,18 @@ export function TasksClient({
         throw new Error(usersData?.error || "Gagal memuat daftar user.");
       }
 
-      setTasks(tasksData?.tasks ?? []);
+      const nextTasks: TaskItem[] = tasksData?.tasks ?? [];
+      setTasks(nextTasks);
       setDivisions(divData?.divisions ?? []);
       setUsers(usersData?.users ?? []);
+      const validIds = new Set(nextTasks.map((t) => t.id));
+      setSelectedTaskIds((prev) => {
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (validIds.has(id)) next.add(id);
+        }
+        return next;
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal memuat data tugas."
@@ -419,29 +432,79 @@ export function TasksClient({
     );
   });
 
+  const allVisibleSelected =
+    filteredTasks.length > 0 &&
+    filteredTasks.every((t) => selectedTaskIds.has(t.id));
+
+  function toggleSelectAll() {
+    if (allVisibleSelected) {
+      setSelectedTaskIds(new Set());
+    } else {
+      setSelectedTaskIds(new Set(filteredTasks.map((t) => t.id)));
+    }
+  }
+
+  function toggleSelectTask(taskId: string) {
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }
+
+  async function handleBulkDelete() {
+    const ids = Array.from(selectedTaskIds);
+    if (ids.length === 0) return;
+    setIsBulkDeleting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/tasks/bulk-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskIds: ids }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error || "Gagal menghapus tugas terpilih.");
+        setConfirmBulkDelete(false);
+        return;
+      }
+      setConfirmBulkDelete(false);
+      setSelectedTaskIds(new Set());
+      setNotice(`${data?.deletedCount ?? ids.length} tugas berhasil dihapus.`);
+      await fetchData();
+    } catch {
+      setError("Tidak dapat terhubung ke server saat menghapus tugas massal.");
+      setConfirmBulkDelete(false);
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
-            Manajemen Tugas
+            Manajemen Tugas Reguler
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Buat, ubah, dan pantau penugasan Ad-Hoc maupun hasil generate tugas
-            rutin.
+            Kelola penugasan Ad-Hoc dan tugas rutin non-DCC. Untuk daftar tugas
+            cycle count, buka menu{" "}
+            <Link
+              href="/dashboard/dcc/tasks"
+              className="font-semibold text-teal-700 underline hover:text-teal-800"
+            >
+              Tugas DCC
+            </Link>
+            .
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setDccModalOpen(true)}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700"
-          >
-            <Boxes className="h-4 w-4" />
-            <span>Add Tugas DCC</span>
-          </button>
-
           <button
             type="button"
             onClick={openCreateModal}
@@ -545,6 +608,31 @@ export function TasksClient({
           </select>
         </div>
 
+        {selectedTaskIds.size > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2.5">
+            <span className="text-xs font-extrabold text-red-900">
+              {selectedTaskIds.size} tugas dipilih
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedTaskIds(new Set())}
+                className="rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+              >
+                Batal Pilih
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(true)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus Tugas Terpilih</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-2 py-14 text-slate-500">
             <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
@@ -568,6 +656,15 @@ export function TasksClient({
             <table className="w-full min-w-[920px] text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 <tr>
+                  <th className="w-11 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      aria-label="Pilih semua tugas"
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                    />
+                  </th>
                   <th className="px-4 py-3">Tugas</th>
                   <th className="px-4 py-3">Divisi &amp; PIC</th>
                   <th className="px-4 py-3">Prioritas</th>
@@ -581,9 +678,24 @@ export function TasksClient({
                   const checkedCount = task.checklists.filter(
                     (c) => c.isChecked
                   ).length;
+                  const isSelected = selectedTaskIds.has(task.id);
 
                   return (
-                    <tr key={task.id} className="hover:bg-slate-50/70">
+                    <tr
+                      key={task.id}
+                      className={`hover:bg-slate-50/70 ${
+                        isSelected ? "bg-red-50/40" : ""
+                      }`}
+                    >
+                      <td className="px-4 py-3.5">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectTask(task.id)}
+                          aria-label={`Pilih tugas ${task.title}`}
+                          className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                        />
+                      </td>
                       <td className="max-w-xs px-4 py-3.5">
                         <div className="flex items-start gap-2">
                           <div className="min-w-0">
@@ -596,15 +708,6 @@ export function TasksClient({
                               </p>
                             )}
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
-                              {task.taskType === "DCC" && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-teal-600 px-2 py-0.5 font-bold text-white">
-                                  <Boxes className="h-3 w-3" />
-                                  DCC
-                                  {task._count?.dccItems
-                                    ? ` • ${task._count.dccItems} SKU`
-                                    : ""}
-                                </span>
-                              )}
                               {task.template && (
                                 <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700">
                                   <Repeat className="h-3 w-3" />
@@ -962,22 +1065,43 @@ export function TasksClient({
           </div>
         </div>
       )}
+      {/* Modal Confirm Bulk Delete */}
+      {confirmBulkDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">
+              Hapus {selectedTaskIds.size} Tugas Terpilih?
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Seluruh checklist dan foto bukti kerja dari tugas yang dicentang
+              akan ikut terhapus secara permanen.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                disabled={isBulkDeleting}
+                className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBulkDelete()}
+                disabled={isBulkDeleting}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {isBulkDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Ya, Hapus ({selectedTaskIds.size})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <TaskAuditDrawer
         taskId={auditTaskId}
         onClose={() => setAuditTaskId(null)}
-      />
-
-      <CreateDccTaskModal
-        open={dccModalOpen}
-        onClose={() => setDccModalOpen(false)}
-        divisions={divisions}
-        users={users}
-        isAllDivisions={isAllDivisions}
-        allowedDivisionId={allowedDivisionId}
-        onCreated={(msg) => {
-          setNotice(msg);
-          void fetchData();
-        }}
       />
     </div>
   );

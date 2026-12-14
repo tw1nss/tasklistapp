@@ -38,6 +38,9 @@ interface StockOnhandRow {
   slocName: string | null;
   slocCategory: string | null;
   rackZone: string | null;
+  rackAisle?: string | null;
+  rackLevel?: string | null;
+  rackStorageName?: string | null;
   msltc: {
     expiredDate: string | null;
     remainingDays: number | null;
@@ -222,11 +225,11 @@ export function StockOnhandClient() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
-            href="/dashboard/tasks"
+            href="/dashboard/dcc/tasks"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-100"
           >
             <ClipboardList className="h-4 w-4" />
-            <span>Assign Tugas DCC di Menu Tugas</span>
+            <span>Assign Tugas DCC di Menu Tugas DCC</span>
           </Link>
 
           <button
@@ -457,7 +460,7 @@ export function StockOnhandClient() {
               aria-label="Filter SLOC"
               className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             >
-              <option value="">Semua SLOC</option>
+              <option value="">Semua SLOC (RackMaster)</option>
               {(options?.slocs ?? []).map((s) => (
                 <option key={s.code} value={s.code}>
                   {s.label}
@@ -657,9 +660,20 @@ export function StockOnhandClient() {
                       </td>
                       <td className="px-3 py-3 font-mono text-xs font-semibold text-slate-900">
                         <p>{row.rackName || "-"}</p>
-                        {row.rackZone && (
+                        {(row.rackZone || row.rackAisle || row.rackLevel) && (
                           <p className="font-sans text-[10px] font-medium text-slate-500">
-                            Zona {row.rackZone}
+                            {[
+                              row.rackZone ? `Zona ${row.rackZone}` : null,
+                              row.rackAisle ? `Aisle ${row.rackAisle}` : null,
+                              row.rackLevel ? `Lv ${row.rackLevel}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </p>
+                        )}
+                        {row.rackStorageName && (
+                          <p className="font-sans text-[10px] font-semibold text-indigo-700">
+                            {row.rackStorageName}
                           </p>
                         )}
                       </td>
@@ -827,6 +841,34 @@ export function StockOnhandClient() {
                 <dt className="font-semibold text-slate-500">L1 Category</dt>
                 <dd className="mt-0.5 font-bold text-slate-900">
                   {detailRow.l1CategoryName || "-"}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <dt className="font-semibold text-slate-500">
+                  SLOC (RackMaster)
+                </dt>
+                <dd className="mt-0.5 font-mono font-bold text-blue-700">
+                  {detailRow.sloc || "-"}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <dt className="font-semibold text-slate-500">
+                  Storage / Room (RackMaster)
+                </dt>
+                <dd className="mt-0.5 font-bold text-slate-900">
+                  {detailRow.rackStorageName || "-"}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <dt className="font-semibold text-slate-500">
+                  Zona / Aisle / Level
+                </dt>
+                <dd className="mt-0.5 font-bold text-slate-900">
+                  {[
+                    detailRow.rackZone || "-",
+                    detailRow.rackAisle || "-",
+                    detailRow.rackLevel || "-",
+                  ].join(" / ")}
                 </dd>
               </div>
               <div className="rounded-xl bg-slate-50 p-3">

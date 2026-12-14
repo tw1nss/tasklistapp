@@ -97,25 +97,40 @@ model Task {
 }
 
 model DccTaskItem {
-  id              String   @id @default(uuid())
-  taskId          String
-  task            Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  locationName    String
-  productId       String
-  skuNumber       String
-  productName     String
-  rackName        String
-  inventoryStatus String
-  systemQty       Float
-  actualQty       Float?
-  varianceQty     Float?
-  itemNotes       String?
-  isCounted       Boolean  @default(false)
-  updatedAt       DateTime @updatedAt
+  id                  String   @id @default(uuid())
+  taskId              String
+  task                Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  locationName        String
+  productId           String
+  skuNumber           String
+  productName         String
+  rackName            String
+  rackStorageName     String?
+  slocCode            String?
+  inventoryStatus     String
+  systemQty           Float
+  slocActualStatus    String? // "MATCH" | "UNMATCH"
+  slocActualNote      String?
+  expiredDate         String? // YYYY-MM-DD
+  sisaMsltcDays       Int?
+  fisikGood           Float?
+  fisikBad            Float?
+  badReason           String?
+  salesQty            Float?
+  actualQty           Float?
+  varianceQty         Float?
+  labelBarcodeProduct String? // "ADA" | "TIDAK_ADA"
+  labelSloc           String? // "ADA" | "TIDAK_ADA"
+  evidencePhoto1      String?
+  evidencePhoto2      String?
+  itemNotes           String?
+  isCounted           Boolean  @default(false)
+  updatedAt           DateTime @updatedAt
 
   @@index([taskId])
   @@index([rackName])
   @@index([skuNumber])
+  @@index([slocCode])
 }
 
 model TaskChecklist {
@@ -214,15 +229,16 @@ model MsltcItem {
 }
 
 model RackMaster {
-  id           String   @id @default(uuid())
-  rackName     String
-  zone         String?
-  aisle        String?
-  level        String?
-  locationName String?
-  slocCode     String?
-  rawJson      String   @default("{}")
-  syncedAt     DateTime @default(now())
+  id              String   @id @default(uuid())
+  rackName        String
+  zone            String?
+  aisle           String?
+  level           String?
+  locationName    String?
+  slocCode        String?
+  rackStorageName String?
+  rawJson         String   @default("{}")
+  syncedAt        DateTime @default(now())
 
   @@index([rackName])
   @@index([zone])

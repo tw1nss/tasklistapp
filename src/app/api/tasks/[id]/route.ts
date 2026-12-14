@@ -5,7 +5,7 @@ import {
   requireLeaderSpv,
 } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
-import { deleteProofFiles } from "@/lib/proof-storage";
+import { deleteProofFileIfExists, deleteProofFiles } from "@/lib/proof-storage";
 import { updateTaskSchema } from "@/lib/validations";
 
 interface RouteParams {
@@ -248,6 +248,12 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
         assignedTo: true,
         status: true,
         proofPhotoPath: true,
+        dccItems: {
+          select: {
+            evidencePhoto1: true,
+            evidencePhoto2: true,
+          },
+        },
       },
     });
 
@@ -277,6 +283,12 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     });
 
     await deleteProofFiles(existing.proofPhotoPath);
+    const dccEvidencePaths = existing.dccItems
+      .flatMap((i) => [i.evidencePhoto1, i.evidencePhoto2])
+      .filter((p): p is string => Boolean(p));
+    if (dccEvidencePaths.length > 0) {
+      await Promise.all(dccEvidencePaths.map((p) => deleteProofFileIfExists(p)));
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {

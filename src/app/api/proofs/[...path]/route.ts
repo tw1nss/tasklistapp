@@ -44,16 +44,46 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    const task = candidates.find((candidate) =>
+    const matchedTask = candidates.find((candidate) =>
       parseProofPaths(candidate.proofPhotoPath).includes(resolved.relativePath)
     );
 
-    if (!task) {
+    let ownerTask: {
+      id: string;
+      assignedTo: string;
+      divisionId: string;
+    } | null = matchedTask ?? null;
+
+    // Cek juga foto Evidence 1 / Evidence 2 pada DccTaskItem
+    if (!ownerTask) {
+      const dccEvidenceOwner = await prisma.dccTaskItem.findFirst({
+        where: {
+          OR: [
+            { evidencePhoto1: resolved.relativePath },
+            { evidencePhoto2: resolved.relativePath },
+          ],
+        },
+        select: {
+          task: {
+            select: {
+              id: true,
+              assignedTo: true,
+              divisionId: true,
+            },
+          },
+        },
+      });
+      ownerTask = dccEvidenceOwner?.task ?? null;
+    }
+
+    if (!ownerTask) {
       return NextResponse.json(
         { error: "Foto bukti kerja tidak ditemukan." },
         { status: 404 }
       );
     }
+
+    const task = ownerTask;
 
     // Verifikasi hak akses pemilik / divisi (TRD Bagian 5)
     if (user.role === "STAFF") {

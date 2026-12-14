@@ -127,6 +127,7 @@ export async function GET(request: NextRequest) {
             { aisle: { contains: q } },
             { locationName: { contains: q } },
             { slocCode: { contains: q } },
+            { rackStorageName: { contains: q } },
             { rawJson: { contains: q } },
           ],
         }

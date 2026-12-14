@@ -16,13 +16,342 @@ export interface StockOnhandFilterParams {
   msltc?: string;
 }
 
-export function parseNumericParam(raw: string | number | null | undefined): number | null {
+export interface RackMetaRecord {
+  rackName: string;
+  locationName: string | null;
+  slocCode: string | null;
+  zone: string | null;
+  aisle: string | null;
+  level: string | null;
+  rackStorageName: string | null;
+  rawJson?: string | null;
+}
+
+export interface ResolvedRackMeta {
+  slocCode: string | null;
+  zone: string | null;
+  aisle: string | null;
+  level: string | null;
+  rackStorageName: string | null;
+}
+
+export interface MsltcMetaRecord {
+  skuNumber: string;
+  rackName: string | null;
+  expiredDate: string | null;
+  remainingDays: number | null;
+  statusMsltc: string | null;
+}
+
+export interface ResolvedMsltcMeta {
+  expiredDate: string | null;
+  remainingDays: number | null;
+  statusMsltc: string | null;
+}
+
+export function parseNumericParam(
+  raw: string | number | null | undefined
+): number | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const num = Number(trimmed);
   return Number.isFinite(num) ? num : null;
+}
+
+export function extractRackStorageFromRaw(
+  rawJson: string | null | undefined
+): string | null {
+  if (!rawJson) return null;
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const candidateKeys = [
+      "rack_storage_name",
+      "storage_name",
+      "storage_type",
+      "rack_storage",
+      "storage_room",
+      "room_type",
+      "temperature_zone",
+      "storage",
+    ];
+    for (const [k, v] of Object.entries(obj)) {
+      const norm = k
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      if (candidateKeys.includes(norm) && v !== null && v !== undefined) {
+        const str = String(v).trim();
+        if (str) return str;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RackLookup {
+  byRackAndLocation: Map<string, ResolvedRackMeta>;
+  byRackOnly: Map<string, ResolvedRackMeta>;
+}
+
+function normKey(v: string | null | undefined): string {
+  return (v ?? "").trim().toLowerCase();
+}
+
+export function buildRackLookup(racks: RackMetaRecord[]): RackLookup {
+  const byRackAndLocation = new Map<string, ResolvedRackMeta>();
+  const byRackOnly = new Map<string, ResolvedRackMeta>();
+
+  for (const r of racks) {
+    const rackKey = normKey(r.rackName);
+    if (!rackKey) continue;
+
+    const meta: ResolvedRackMeta = {
+      slocCode: r.slocCode?.trim() || null,
+      zone: r.zone?.trim() || null,
+      aisle: r.aisle?.trim() || null,
+      level: r.level?.trim() || null,
+      rackStorageName:
+        r.rackStorageName?.trim() || extractRackStorageFromRaw(r.rawJson),
+    };
+
+    const locKey = normKey(r.locationName);
+    if (locKey) {
+      const compositeKey = `${rackKey}::${locKey}`;
+      if (!byRackAndLocation.has(compositeKey)) {
+        byRackAndLocation.set(compositeKey, meta);
+      }
+    }
+
+    if (!byRackOnly.has(rackKey)) {
+      byRackOnly.set(rackKey, meta);
+    } else {
+      // Lengkapi field null dari baris lain dengan rackName yang sama
+      const prev = byRackOnly.get(rackKey)!;
+      byRackOnly.set(rackKey, {
+        slocCode: prev.slocCode ?? meta.slocCode,
+        zone: prev.zone ?? meta.zone,
+        aisle: prev.aisle ?? meta.aisle,
+        level: prev.level ?? meta.level,
+        rackStorageName: prev.rackStorageName ?? meta.rackStorageName,
+      });
+    }
+  }
+
+  return { byRackAndLocation, byRackOnly };
+}
+
+export function resolveRackMeta(
+  lookup: RackLookup,
+  rackName: string | null | undefined,
+  locationName?: string | null
+): ResolvedRackMeta | null {
+  const rackKey = normKey(rackName);
+  if (!rackKey) return null;
+  const locKey = normKey(locationName);
+  if (locKey) {
+    const exact = lookup.byRackAndLocation.get(`${rackKey}::${locKey}`);
+    if (exact) return exact;
+  }
+  return lookup.byRackOnly.get(rackKey) ?? null;
+}
+
+export interface MsltcLookup {
+  bySkuAndRack: Map<string, ResolvedMsltcMeta>;
+  bySkuOnly: Map<string, ResolvedMsltcMeta>;
+}
+
+function shouldReplaceMsltc(
+  prev: ResolvedMsltcMeta | undefined,
+  next: ResolvedMsltcMeta
+): boolean {
+  if (!prev) return true;
+  if (
+    next.remainingDays !== null &&
+    (prev.remainingDays === null || next.remainingDays < prev.remainingDays)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function buildMsltcLookup(rows: MsltcMetaRecord[]): MsltcLookup {
+  const bySkuAndRack = new Map<string, ResolvedMsltcMeta>();
+  const bySkuOnly = new Map<string, ResolvedMsltcMeta>();
+
+  for (const row of rows) {
+    const skuKey = normKey(row.skuNumber);
+    if (!skuKey) continue;
+
+    const meta: ResolvedMsltcMeta = {
+      expiredDate: row.expiredDate?.trim() || null,
+      remainingDays: row.remainingDays ?? null,
+      statusMsltc: row.statusMsltc?.trim() || null,
+    };
+
+    const rackKey = normKey(row.rackName);
+    if (rackKey) {
+      const compositeKey = `${skuKey}::${rackKey}`;
+      if (shouldReplaceMsltc(bySkuAndRack.get(compositeKey), meta)) {
+        bySkuAndRack.set(compositeKey, meta);
+      }
+    }
+
+    if (shouldReplaceMsltc(bySkuOnly.get(skuKey), meta)) {
+      bySkuOnly.set(skuKey, meta);
+    }
+  }
+
+  return { bySkuAndRack, bySkuOnly };
+}
+
+export function resolveMsltcMeta(
+  lookup: MsltcLookup,
+  skuNumber: string | null | undefined,
+  rackName?: string | null
+): ResolvedMsltcMeta | null {
+  const skuKey = normKey(skuNumber);
+  if (!skuKey) return null;
+  const rackKey = normKey(rackName);
+  if (rackKey) {
+    const exact = lookup.bySkuAndRack.get(`${skuKey}::${rackKey}`);
+    if (exact) return exact;
+  }
+  return lookup.bySkuOnly.get(skuKey) ?? null;
+}
+
+export function normalizeDateToYmd(
+  raw: string | null | undefined
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Sudah format YYYY-MM-DD atau ISO datetime
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
+
+  // Format DD/MM/YYYY atau DD-MM-YYYY
+  const dmyMatch = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const dd = dmyMatch[1].padStart(2, "0");
+    const mm = dmyMatch[2].padStart(2, "0");
+    const yyyy = dmyMatch[3];
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const yyyy = parsed.getUTCFullYear();
+  const mm = String(parsed.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(parsed.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function getTodayWibYmd(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+
+export function computeSisaMsltcDays(
+  expiredDateYmd: string | null | undefined
+): number | null {
+  const normalized = normalizeDateToYmd(expiredDateYmd);
+  if (!normalized) return null;
+  const expUtc = Date.parse(`${normalized}T00:00:00Z`);
+  const todayUtc = Date.parse(`${getTodayWibYmd()}T00:00:00Z`);
+  if (!Number.isFinite(expUtc) || !Number.isFinite(todayUtc)) return null;
+  return Math.round((expUtc - todayUtc) / (24 * 60 * 60 * 1000));
+}
+
+export interface DccCompletenessCheck {
+  complete: boolean;
+  missingFields: string[];
+}
+
+export function checkDccItemCompleteness(item: {
+  slocActualStatus?: string | null;
+  expiredDate?: string | null;
+  fisikGood?: number | null;
+  fisikBad?: number | null;
+  badReason?: string | null;
+  salesQty?: number | null;
+  labelBarcodeProduct?: string | null;
+  labelSloc?: string | null;
+  evidencePhoto1?: string | null;
+}): DccCompletenessCheck {
+  const missingFields: string[] = [];
+
+  if (
+    item.slocActualStatus !== "MATCH" &&
+    item.slocActualStatus !== "UNMATCH"
+  ) {
+    missingFields.push("SLOC Actual");
+  }
+  // Expired Date bersifat opsional; hanya validasi format bila diisi
+  if (
+    item.expiredDate &&
+    item.expiredDate.trim() !== "" &&
+    !normalizeDateToYmd(item.expiredDate)
+  ) {
+    missingFields.push("Format Expired Date tidak valid");
+  }
+  if (
+    item.fisikGood === null ||
+    item.fisikGood === undefined ||
+    !Number.isFinite(item.fisikGood) ||
+    item.fisikGood < 0
+  ) {
+    missingFields.push("Fisik Good");
+  }
+  if (
+    item.labelBarcodeProduct !== "ADA" &&
+    item.labelBarcodeProduct !== "TIDAK_ADA"
+  ) {
+    missingFields.push("Label Barcode Product");
+  }
+  if (item.labelSloc !== "ADA" && item.labelSloc !== "TIDAK_ADA") {
+    missingFields.push("Label SLOC");
+  }
+
+  // Kondisi Barang Bad (> 0): wajib isi Alasan Barang Bad dan minimal 1 foto Evidence 1
+  const badQty =
+    item.fisikBad !== null &&
+    item.fisikBad !== undefined &&
+    Number.isFinite(item.fisikBad)
+      ? item.fisikBad
+      : 0;
+  if (badQty > 0) {
+    if (!item.badReason || !item.badReason.trim()) {
+      missingFields.push("Alasan Barang Bad");
+    }
+    if (!item.evidencePhoto1 || !item.evidencePhoto1.trim()) {
+      missingFields.push("Evidence 1 (wajib karena Fisik Bad > 0)");
+    }
+  }
+
+  return {
+    complete: missingFields.length === 0,
+    missingFields,
+  };
 }
 
 export async function buildStockOnhandWhere(
@@ -69,12 +398,18 @@ export async function buildStockOnhandWhere(
     andConditions.push({ l1CategoryName });
   }
 
+  // Filter Zona berdasarkan rackName yang terdaftar di RackMaster
   if (zone) {
     const racksInZone = await prisma.rackMaster.findMany({
-      where: { zone },
+      where: {
+        zone,
+        ...(locationName ? { locationName } : {}),
+      },
       select: { rackName: true },
     });
-    const rackNames = racksInZone.map((r) => r.rackName);
+    const rackNames = Array.from(
+      new Set(racksInZone.map((r) => r.rackName).filter(Boolean))
+    );
     if (rackNames.length === 0) {
       andConditions.push({ id: "__no_match__" });
     } else {
@@ -82,18 +417,22 @@ export async function buildStockOnhandWhere(
     }
   }
 
+  // Filter SLOC berdasarkan rackName yang terdaftar pada slocCode di RackMaster
   if (sloc) {
     const racksInSloc = await prisma.rackMaster.findMany({
-      where: { slocCode: sloc },
+      where: {
+        slocCode: sloc,
+        ...(locationName ? { locationName } : {}),
+      },
       select: { rackName: true },
     });
-    const rackNamesInSloc = racksInSloc.map((r) => r.rackName);
-    if (rackNamesInSloc.length > 0) {
-      andConditions.push({
-        OR: [{ sloc }, { rackName: { in: rackNamesInSloc } }],
-      });
+    const rackNamesInSloc = Array.from(
+      new Set(racksInSloc.map((r) => r.rackName).filter(Boolean))
+    );
+    if (rackNamesInSloc.length === 0) {
+      andConditions.push({ id: "__no_match__" });
     } else {
-      andConditions.push({ sloc });
+      andConditions.push({ rackName: { in: rackNamesInSloc } });
     }
   }
 

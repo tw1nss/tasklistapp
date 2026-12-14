@@ -59,6 +59,7 @@ export async function GET(request: NextRequest) {
     const assignedTo = params.get("assignedTo")?.trim() || undefined;
     const statusParam = params.get("status")?.trim();
     const priorityParam = params.get("priority")?.trim();
+    const taskTypeParam = params.get("taskType")?.trim().toUpperCase();
     const q = params.get("q")?.trim();
 
     const parsedStatus = statusParam
@@ -81,12 +82,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const taskTypeWhere =
+      taskTypeParam === "DCC"
+        ? { taskType: "DCC" }
+        : taskTypeParam === "GENERAL"
+          ? { taskType: { not: "DCC" } }
+          : {};
+
     const tasks = await prisma.task.findMany({
       where: {
         ...(scope.divisionId ? { divisionId: scope.divisionId } : {}),
         ...(assignedTo ? { assignedTo } : {}),
         ...(parsedStatus?.success ? { status: parsedStatus.data } : {}),
         ...(parsedPriority?.success ? { priority: parsedPriority.data } : {}),
+        ...taskTypeWhere,
         ...(q
           ? {
               OR: [

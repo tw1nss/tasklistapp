@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseJsonBody, requireAuthenticatedUser } from "@/lib/api-auth";
-import { computeDccSummary } from "@/lib/dcc-filters";
+import {
+  checkDccItemCompleteness,
+  computeDccSummary,
+  computeSisaMsltcDays,
+  normalizeDateToYmd,
+} from "@/lib/dcc-filters";
 import { prisma } from "@/lib/prisma";
 import { updateDccItemsSchema } from "@/lib/validations";
 
@@ -25,7 +30,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         {
           error:
             parsed.error.issues[0]?.message ||
-            "Data hitungan fisik DCC tidak valid.",
+            "Data input DCC tidak valid.",
         },
         { status: 400 }
       );
@@ -59,7 +64,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         {
           error:
-            "Akses ditolak. Anda hanya dapat mengisi hitungan fisik untuk tugas milik Anda.",
+            "Akses ditolak. Anda hanya dapat mengisi input DCC untuk tugas milik Anda.",
         },
         { status: 403 }
       );
@@ -80,7 +85,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         {
           error:
-            "Tugas sedang menunggu review SPV. Hitungan fisik tidak dapat diubah saat ini.",
+            "Tugas sedang menunggu review SPV. Data DCC tidak dapat diubah saat ini.",
         },
         { status: 400 }
       );
@@ -88,31 +93,160 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const itemById = new Map(existing.dccItems.map((i) => [i.id, i]));
     for (const incoming of parsed.data.items) {
-      if (!itemById.has(incoming.id)) {
+      const current = itemById.get(incoming.id);
+      if (!current) {
         return NextResponse.json(
           { error: "Salah satu item DCC tidak ditemukan pada tugas ini." },
           { status: 404 }
         );
+      }
+
+      // Expired Date opsional, namun jika diisi harus valid
+      if (
+        incoming.expiredDate !== undefined &&
+        incoming.expiredDate !== null &&
+        incoming.expiredDate.trim() !== "" &&
+        !normalizeDateToYmd(incoming.expiredDate)
+      ) {
+        return NextResponse.json(
+          { error: "Format Expired Date tidak valid. Gunakan YYYY-MM-DD." },
+          { status: 400 }
+        );
+      }
+
+      // Validasi kondisi Fisik Bad > 0: wajib isi alasan manual & minimal 1 foto Evidence 1
+      const candidateBad =
+        incoming.fisikBad !== undefined
+          ? (incoming.fisikBad ?? 0)
+          : (current.fisikBad ?? 0);
+      const candidateReason =
+        incoming.badReason !== undefined
+          ? incoming.badReason?.trim() || null
+          : current.badReason;
+
+      if (candidateBad > 0) {
+        if (!candidateReason) {
+          return NextResponse.json(
+            {
+              error: `SKU ${current.skuNumber}: Alasan / Keterangan Barang Bad wajib diisi karena Fisik Bad > 0.`,
+            },
+            { status: 400 }
+          );
+        }
+        if (!current.evidencePhoto1 || !current.evidencePhoto1.trim()) {
+          return NextResponse.json(
+            {
+              error: `SKU ${current.skuNumber}: Minimal 1 foto bukti (Evidence 1) wajib diunggah lewat kamera karena Fisik Bad > 0.`,
+            },
+            { status: 400 }
+          );
+        }
       }
     }
 
     const updatedItems = await prisma.$transaction(async (tx) => {
       for (const incoming of parsed.data.items) {
         const current = itemById.get(incoming.id)!;
-        const isCounted = incoming.actualQty !== null;
-        const varianceQty =
-          incoming.actualQty !== null
-            ? Math.round((incoming.actualQty - current.systemQty) * 1000) / 1000
+
+        const nextSlocStatus =
+          incoming.slocActualStatus !== undefined
+            ? incoming.slocActualStatus
+            : current.slocActualStatus;
+        const nextSlocNote =
+          nextSlocStatus === "MATCH"
+            ? null
+            : incoming.slocActualNote !== undefined
+              ? incoming.slocActualNote?.trim() || null
+              : current.slocActualNote;
+
+        const nextExpiredDate =
+          incoming.expiredDate !== undefined
+            ? incoming.expiredDate && incoming.expiredDate.trim() !== ""
+              ? normalizeDateToYmd(incoming.expiredDate)
+              : null
+            : current.expiredDate;
+        const nextSisaMsltcDays =
+          nextExpiredDate !== null
+            ? computeSisaMsltcDays(nextExpiredDate)
+            : incoming.expiredDate !== undefined
+              ? null
+              : current.sisaMsltcDays;
+
+        const nextFisikGood =
+          incoming.fisikGood !== undefined
+            ? incoming.fisikGood
+            : current.fisikGood;
+        const nextFisikBad =
+          incoming.fisikBad !== undefined
+            ? (incoming.fisikBad ?? 0)
+            : (current.fisikBad ?? 0);
+        const nextSalesQty =
+          incoming.salesQty !== undefined
+            ? (incoming.salesQty ?? 0)
+            : (current.salesQty ?? 0);
+        const nextBadReason =
+          nextFisikBad > 0
+            ? incoming.badReason !== undefined
+              ? incoming.badReason?.trim() || null
+              : current.badReason
             : null;
+
+        const hasFisikGood =
+          nextFisikGood !== null &&
+          nextFisikGood !== undefined &&
+          Number.isFinite(nextFisikGood);
+
+        const nextActualQty = hasFisikGood
+          ? Math.round((nextFisikGood + nextFisikBad + nextSalesQty) * 1000) /
+            1000
+          : incoming.actualQty !== undefined
+            ? incoming.actualQty
+            : current.actualQty;
+
+        const nextVarianceQty =
+          nextActualQty !== null && nextActualQty !== undefined
+            ? Math.round((nextActualQty - current.systemQty) * 1000) / 1000
+            : null;
+
+        const nextLabelBarcode =
+          incoming.labelBarcodeProduct !== undefined
+            ? incoming.labelBarcodeProduct
+            : current.labelBarcodeProduct;
+        const nextLabelSloc =
+          incoming.labelSloc !== undefined
+            ? incoming.labelSloc
+            : current.labelSloc;
+
+        const completeness = checkDccItemCompleteness({
+          slocActualStatus: nextSlocStatus,
+          expiredDate: nextExpiredDate,
+          fisikGood: nextFisikGood,
+          fisikBad: nextFisikBad,
+          badReason: nextBadReason,
+          salesQty: nextSalesQty,
+          labelBarcodeProduct: nextLabelBarcode,
+          labelSloc: nextLabelSloc,
+          evidencePhoto1: current.evidencePhoto1,
+        });
 
         await tx.dccTaskItem.update({
           where: { id: incoming.id },
           data: {
-            actualQty: incoming.actualQty,
-            varianceQty,
-            isCounted,
+            slocActualStatus: nextSlocStatus,
+            slocActualNote: nextSlocNote,
+            expiredDate: nextExpiredDate,
+            sisaMsltcDays: nextSisaMsltcDays,
+            fisikGood: nextFisikGood,
+            fisikBad: nextFisikBad,
+            badReason: nextBadReason,
+            salesQty: nextSalesQty,
+            actualQty: nextActualQty,
+            varianceQty: nextVarianceQty,
+            labelBarcodeProduct: nextLabelBarcode,
+            labelSloc: nextLabelSloc,
+            isCounted: completeness.complete,
             ...(incoming.itemNotes !== undefined
-              ? { itemNotes: incoming.itemNotes || null }
+              ? { itemNotes: incoming.itemNotes?.trim() || null }
               : {}),
           },
         });
@@ -143,7 +277,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             matchedItems: summary.matchedItems,
             varianceItems: summary.varianceItems,
           }),
-          notes: `Progres hitungan fisik DCC disimpan (${summary.countedItems}/${summary.totalItems} SKU dihitung, ${summary.varianceItems} selisih)`,
+          notes: `Progres Input DCC disimpan (${summary.countedItems}/${summary.totalItems} SKU lengkap, ${summary.varianceItems} selisih)`,
         },
       });
 
@@ -157,9 +291,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     console.error("[PATCH /api/tasks/[id]/dcc-items] Error:", error);
     return NextResponse.json(
-      { error: "Gagal menyimpan progres hitungan fisik DCC." },
+      { error: "Gagal menyimpan progres Input DCC." },
       { status: 500 }
     );
   }
 }
-

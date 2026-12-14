@@ -358,7 +358,7 @@ export const dccFilterInputSchema = z.object({
 export const createDccTasksSchema = z
   .object({
     source: z.enum(["selected", "filtered"]),
-    stockOnhandIds: z.array(z.string().trim().min(1)).max(200).optional(),
+    stockOnhandIds: z.array(z.string().trim().min(1)).optional(),
     filters: dccFilterInputSchema.optional(),
     mode: z.enum(["SINGLE", "SPLIT_BY_RACK"]),
     divisionId: z
@@ -399,16 +399,59 @@ export const createDccTasksSchema = z
     }
   });
 
+export const slocActualStatusSchema = z.enum(["MATCH", "UNMATCH"]);
+export const labelPresenceSchema = z.enum(["ADA", "TIDAK_ADA"]);
+
 export const updateDccItemsSchema = z.object({
   items: z
     .array(
       z.object({
         id: z.string().trim().min(1),
+        slocActualStatus: slocActualStatusSchema.nullable().optional(),
+        slocActualNote: z
+          .string()
+          .trim()
+          .max(300, "Catatan lokasi aktual maksimal 300 karakter")
+          .nullable()
+          .optional(),
+        expiredDate: z
+          .string()
+          .trim()
+          .max(32, "Format tanggal expired tidak valid")
+          .nullable()
+          .optional(),
+        fisikGood: z
+          .number({ invalid_type_error: "Fisik Good harus berupa angka" })
+          .finite("Fisik Good tidak valid")
+          .min(0, "Fisik Good tidak boleh negatif")
+          .nullable()
+          .optional(),
+        fisikBad: z
+          .number({ invalid_type_error: "Fisik Bad harus berupa angka" })
+          .finite("Fisik Bad tidak valid")
+          .min(0, "Fisik Bad tidak boleh negatif")
+          .nullable()
+          .optional(),
+        badReason: z
+          .string()
+          .trim()
+          .max(500, "Alasan barang bad maksimal 500 karakter")
+          .nullable()
+          .optional(),
+        salesQty: z
+          .number({ invalid_type_error: "Sales harus berupa angka" })
+          .finite("Sales tidak valid")
+          .min(0, "Sales tidak boleh negatif")
+          .nullable()
+          .optional(),
         actualQty: z
           .number({ invalid_type_error: "Qty fisik harus berupa angka" })
           .finite("Qty fisik tidak valid")
           .min(0, "Qty fisik tidak boleh negatif")
-          .nullable(),
+          .nullable()
+          .optional(),
+        labelBarcodeProduct: labelPresenceSchema.nullable().optional(),
+        labelSloc: labelPresenceSchema.nullable().optional(),
         itemNotes: z
           .string()
           .trim()
@@ -417,7 +460,12 @@ export const updateDccItemsSchema = z.object({
           .optional(),
       })
     )
-    .min(1, "Minimal 1 item DCC harus dikirim")
-    .max(200, "Maksimal 200 item per permintaan"),
+    .min(1, "Minimal 1 item DCC harus dikirim"),
+});
+
+export const bulkDeleteTasksSchema = z.object({
+  taskIds: z
+    .array(z.string().trim().min(1))
+    .min(1, "Pilih minimal 1 tugas untuk dihapus"),
 });
 

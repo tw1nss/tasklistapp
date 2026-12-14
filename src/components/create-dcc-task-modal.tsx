@@ -10,7 +10,6 @@ import {
 import Link from "next/link";
 import {
   AlertCircle,
-  AlertTriangle,
   Boxes,
   ChevronLeft,
   ChevronRight,
@@ -24,11 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
-import {
-  formatRoleLabel,
-  MAX_DCC_ITEMS_PER_BATCH,
-  type UserRole,
-} from "@/lib/constants";
+import { formatRoleLabel, type UserRole } from "@/lib/constants";
 
 interface DivisionOption {
   id: string;
@@ -55,7 +50,10 @@ interface StockPreviewRow {
   l1CategoryName: string | null;
   qty: number;
   sloc: string | null;
+  rackZone?: string | null;
+  rackStorageName?: string | null;
   msltc: {
+    expiredDate?: string | null;
     remainingDays: number | null;
     statusMsltc: string | null;
   } | null;
@@ -436,11 +434,7 @@ export function CreateDccTaskModal({
       }
 
       onCreated(
-        `Berhasil membuat ${json.createdCount} tugas DCC (${json.totalItems} SKU${
-          json.truncated
-            ? ` dari ${json.totalMatched} hasil filter — dibatasi maks ${MAX_DCC_ITEMS_PER_BATCH} item per batch`
-            : ""
-        }).`
+        `Berhasil membuat ${Number(json.createdCount ?? 0).toLocaleString("id-ID")} tugas DCC (${Number(json.totalItems ?? 0).toLocaleString("id-ID")} SKU).`
       );
       onClose();
     } catch {
@@ -456,25 +450,25 @@ export function CreateDccTaskModal({
       onClick={() => !isSubmitting && onClose()}
     >
       <div
-        className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+        className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5 dark:border-slate-800">
           <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-              <Boxes className="h-5 w-5 text-teal-600" />
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
+              <Boxes className="h-5 w-5 text-teal-600 dark:text-teal-400" />
               <span>Buat &amp; Assign Tugas DCC (Daily Cycle Count)</span>
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Filter data Stock Update Onhand, pilih item atau gunakan seluruh
-              hasil filter, lalu assign ke Staff langsung dari menu Tugas.
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+              Filter data Stock Update Onhand, pilih item atau proses seluruh
+              hasil filter tanpa batas maksimal, lalu assign ke Staff.
             </p>
           </div>
           <button
             type="button"
             disabled={isSubmitting}
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>
@@ -711,15 +705,15 @@ export function CreateDccTaskModal({
               </div>
             )}
 
-            {/* Pilihan Sumber Data: Semua Hasil Filter vs Manual Centang */}
+            {/* Pilihan Sumber Data: Semua Hasil Filter (Unlimited) vs Manual Centang */}
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setSourceMode("filtered")}
                 className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
                   sourceMode === "filtered"
-                    ? "border-teal-600 bg-teal-50 text-teal-950 ring-1 ring-teal-600"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    ? "border-teal-600 bg-teal-50 text-teal-950 ring-1 ring-teal-600 dark:border-teal-500 dark:bg-teal-950/60 dark:text-teal-100"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
                 <p className="font-bold">
@@ -727,8 +721,8 @@ export function CreateDccTaskModal({
                   {(summary?.totalRecords ?? 0).toLocaleString("id-ID")} SKU)
                 </p>
                 <p className="mt-0.5 text-[11px] opacity-80">
-                  Otomatis mengambil hingga {MAX_DCC_ITEMS_PER_BATCH} baris
-                  pertama dari filter aktif.
+                  Memproses seluruh baris sesuai filter aktif tanpa batas
+                  maksimal (batch chunking).
                 </p>
               </button>
 
@@ -737,36 +731,19 @@ export function CreateDccTaskModal({
                 onClick={() => setSourceMode("selected")}
                 className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
                   sourceMode === "selected"
-                    ? "border-teal-600 bg-teal-50 text-teal-950 ring-1 ring-teal-600"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    ? "border-teal-600 bg-teal-50 text-teal-950 ring-1 ring-teal-600 dark:border-teal-500 dark:bg-teal-950/60 dark:text-teal-100"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
                 <p className="font-bold">
                   Pilih Manual Baris Tertentu ({selectedIds.size} dicentang)
                 </p>
                 <p className="mt-0.5 text-[11px] opacity-80">
-                  Centang baris SKU/Rack tertentu pada tabel preview di bawah.
+                  Centang baris SKU/Rack tertentu pada tabel preview di bawah
+                  (tanpa batas).
                 </p>
               </button>
             </div>
-
-            {sourceMode === "filtered" &&
-              (summary?.totalRecords ?? 0) > MAX_DCC_ITEMS_PER_BATCH && (
-                <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                  <span>
-                    Filter menghasilkan{" "}
-                    <strong>
-                      {(summary?.totalRecords ?? 0).toLocaleString("id-ID")}{" "}
-                      baris
-                    </strong>
-                    . Sistem akan mengambil{" "}
-                    <strong>{MAX_DCC_ITEMS_PER_BATCH} baris pertama</strong>{" "}
-                    (urut Rack &amp; SKU). Persempit filter Rack/Kategori jika
-                    ingin target spesifik.
-                  </span>
-                </div>
-              )}
 
             {/* Tabel Preview Stock Onhand */}
             <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -837,7 +814,14 @@ export function CreateDccTaskModal({
                                 />
                               </td>
                               <td className="whitespace-nowrap px-2.5 py-2 font-mono font-bold text-slate-900">
-                                {row.rackName || "-"}
+                                <p>{row.rackName || "-"}</p>
+                                {(row.sloc || row.rackStorageName) && (
+                                  <p className="font-sans text-[10px] font-medium text-slate-500">
+                                    {[row.sloc, row.rackStorageName]
+                                      .filter(Boolean)
+                                      .join(" • ")}
+                                  </p>
+                                )}
                               </td>
                               <td className="px-2.5 py-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1134,12 +1118,34 @@ export function CreateDccTaskModal({
             </div>
           </section>
 
-          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
+          {isSubmitting && (
+            <div
+              role="status"
+              className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-xs text-teal-900 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-100"
+            >
+              <div className="flex items-center gap-2.5 font-semibold">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-teal-600 dark:text-teal-400" />
+                <span>
+                  Sedang memproses &amp; membuat tugas DCC untuk{" "}
+                  {(sourceMode === "selected"
+                    ? selectedIds.size
+                    : summary?.totalRecords ?? 0
+                  ).toLocaleString("id-ID")}{" "}
+                  SKU secara bertahap (chunking)... Mohon tunggu hingga selesai.
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-teal-200/80 dark:bg-teal-900">
+                <div className="h-full w-2/3 animate-pulse rounded-full bg-teal-600 dark:bg-teal-400" />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
             <button
               type="button"
               disabled={isSubmitting}
               onClick={onClose}
-              className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               Batal
             </button>
@@ -1151,7 +1157,14 @@ export function CreateDccTaskModal({
               {isSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Membuat Tugas DCC...</span>
+                  <span>
+                    Memproses{" "}
+                    {(sourceMode === "selected"
+                      ? selectedIds.size
+                      : summary?.totalRecords ?? 0
+                    ).toLocaleString("id-ID")}{" "}
+                    SKU...
+                  </span>
                 </>
               ) : (
                 <>
