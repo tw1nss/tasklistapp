@@ -53,6 +53,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } finally {
       setMounted(true);
     }
+
+    function handleStorage(e: StorageEvent) {
+      if (e.key !== THEME_STORAGE_KEY) return;
+      const synced: ThemeMode = e.newValue === "dark" ? "dark" : "light";
+      setThemeState(synced);
+      applyThemeToDocument(synced);
+    }
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
@@ -92,14 +102,24 @@ export function useTheme() {
 interface ThemeToggleProps {
   className?: string;
   showLabel?: boolean;
+  compact?: boolean;
 }
 
 export function ThemeToggle({
   className = "",
   showLabel = false,
+  compact = false,
 }: ThemeToggleProps) {
   const { theme, mounted, toggleTheme } = useTheme();
   const isDark = mounted && theme === "dark";
+
+  const sizeClass = compact
+    ? showLabel
+      ? "h-9 px-2.5 text-xs"
+      : "h-9 w-9 px-0"
+    : showLabel
+      ? "min-h-[44px] px-3"
+      : "min-h-[44px] w-11 px-0";
 
   return (
     <button
@@ -107,9 +127,7 @@ export function ThemeToggle({
       onClick={toggleTheme}
       aria-label={isDark ? "Ubah ke Light Mode" : "Ubah ke Dark Mode"}
       title={isDark ? "Mode Terang (Light Mode)" : "Mode Gelap (Dark Mode)"}
-      className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-slate-700 shadow-xs transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 ${
-        showLabel ? "" : "w-11 px-0"
-      } ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-slate-700 shadow-xs transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 ${sizeClass} ${className}`}
     >
       {isDark ? (
         <Sun className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />

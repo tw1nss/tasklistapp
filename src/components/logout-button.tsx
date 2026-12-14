@@ -7,11 +7,13 @@ import { Loader2, LogOut } from "lucide-react";
 interface LogoutButtonProps {
   className?: string;
   label?: string;
+  compact?: boolean;
 }
 
 export function LogoutButton({
   className = "",
   label = "Keluar",
+  compact = false,
 }: LogoutButtonProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
@@ -43,22 +45,30 @@ export function LogoutButton({
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex shrink-0 flex-col items-end gap-1.5">
       <button
         type="button"
         onClick={handleLogout}
         disabled={isLoading}
-        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+        aria-label={label}
+        title={label}
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 font-semibold text-rose-600 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60 dark:focus:ring-offset-slate-900 ${
+          compact
+            ? "h-9 px-2.5 text-xs"
+            : "min-h-[44px] px-4 py-2.5 text-sm"
+        } ${className}`}
       >
         {isLoading ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
         ) : (
-          <LogOut className="h-4 w-4" />
+          <LogOut className="h-4 w-4 shrink-0" />
         )}
-        <span>{isLoading ? "Memproses..." : label}</span>
+        <span className={compact ? "hidden min-[360px]:inline" : ""}>
+          {isLoading ? "Memproses..." : label}
+        </span>
       </button>
       {error && (
-        <p role="alert" className="text-xs font-medium text-red-600">
+        <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
           {error}
         </p>
       )}

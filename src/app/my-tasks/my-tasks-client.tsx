@@ -110,9 +110,10 @@ interface MyTasksClientProps {
 type QuickFilter = "today" | "in_progress" | "revision" | "done" | "all";
 
 const PRIORITY_STYLES: Record<MyTaskItem["priority"], string> = {
-  HIGH: "bg-red-100 text-red-800 border-red-200",
-  MEDIUM: "bg-amber-100 text-amber-900 border-amber-200",
-  LOW: "bg-slate-100 text-slate-700 border-slate-200",
+  HIGH: "bg-red-100 text-red-800 border-red-200 dark:bg-red-950/70 dark:text-red-300 dark:border-red-800/60",
+  MEDIUM:
+    "bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800/60",
+  LOW: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
 };
 
 const STATUS_LABELS: Record<MyTaskItem["status"], string> = {
@@ -125,12 +126,17 @@ const STATUS_LABELS: Record<MyTaskItem["status"], string> = {
 };
 
 const STATUS_STYLES: Record<MyTaskItem["status"], string> = {
-  PENDING: "bg-slate-100 text-slate-800",
-  IN_PROGRESS: "bg-blue-100 text-blue-800",
-  BLOCKED: "bg-red-100 text-red-800",
-  WAITING_REVIEW: "bg-purple-100 text-purple-800",
-  REVISION: "bg-amber-100 text-amber-900",
-  APPROVED: "bg-emerald-100 text-emerald-800",
+  PENDING:
+    "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200",
+  IN_PROGRESS:
+    "bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300",
+  BLOCKED: "bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300",
+  WAITING_REVIEW:
+    "bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300",
+  REVISION:
+    "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300",
+  APPROVED:
+    "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300",
 };
 
 function isSameLocalDay(a: Date, b: Date): boolean {
@@ -784,58 +790,58 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-12 dark:bg-slate-950">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-50 pb-12 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Sticky Mobile Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
-              <ClipboardList className="h-5 w-5" />
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
+              <ClipboardList className="h-4.5 w-4.5" />
             </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-sm font-bold leading-tight text-slate-900 dark:text-slate-100 sm:text-base">
                 {user.name}
               </h1>
-              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
+              <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400 sm:text-xs">
                 {user.divisionName} • {formatRoleLabel(user.role)}
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <ThemeToggle />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ThemeToggle compact />
             <button
               type="button"
               onClick={() => void fetchTasks(true)}
               disabled={isRefreshing}
               aria-label="Muat ulang daftar tugas"
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <RefreshCw
                 className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
               />
             </button>
-            <LogoutButton label="Keluar" className="px-3" />
+            <LogoutButton label="Keluar" compact />
           </div>
         </div>
       </header>
 
       {/* Floating Toast Alert */}
       {toast && (
-        <div className="fixed inset-x-0 top-20 z-50 mx-auto max-w-xl px-4">
+        <div className="fixed inset-x-0 top-16 z-50 mx-auto max-w-xl px-4">
           <div
             role={toast.type === "error" ? "alert" : "status"}
             className={`flex items-start justify-between gap-3 rounded-2xl border px-4 py-3.5 text-sm font-medium shadow-lg ${
               toast.type === "error"
-                ? "border-red-300 bg-red-50 text-red-900"
-                : "border-emerald-300 bg-emerald-50 text-emerald-900"
+                ? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100"
+                : "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
             }`}
           >
             <div className="flex items-start gap-2.5">
               {toast.type === "error" ? (
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
               ) : (
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               )}
               <span>{toast.message}</span>
             </div>
@@ -843,7 +849,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               type="button"
               onClick={() => setToast(null)}
               aria-label="Tutup notifikasi"
-              className="rounded-lg p-1 hover:bg-black/5"
+              className="rounded-lg p-1 hover:bg-black/5 dark:hover:bg-white/10"
             >
               <X className="h-4 w-4" />
             </button>
@@ -884,10 +890,10 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
           </Link>
         </nav>
 
-        {/* Filter Cepat (Touch-Friendly >= 44px) */}
+        {/* Filter Cepat (Scroll Horizontal Penuh tanpa scrollbar kasar, Touch-Friendly >= 44px) */}
         <section
           aria-label="Filter cepat tugas"
-          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
+          className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {filterTabs.map((tab) => {
             const active = activeFilter === tab.key;
@@ -896,12 +902,12 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveFilter(tab.key)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
+                className={`inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition ${
                   active
-                    ? "border-slate-900 bg-slate-900 text-white shadow-sm dark:border-teal-500 dark:bg-teal-600"
+                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
                     : tab.urgent
-                      ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/50 dark:bg-amber-950/50 dark:text-amber-200"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                      ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/60 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
                 <span>{tab.label}</span>
@@ -910,8 +916,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                     active
                       ? "bg-white/20 text-white"
                       : tab.urgent
-                        ? "bg-amber-200 text-amber-950"
-                        : "bg-slate-100 text-slate-700"
+                        ? "bg-amber-200 text-amber-950 dark:bg-amber-800/80 dark:text-amber-100"
+                        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
                   }`}
                 >
                   {tab.count}
@@ -925,15 +931,17 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
         {fetchError && (
           <div
             role="alert"
-            className="rounded-2xl border border-red-200 bg-white p-5 text-center shadow-sm"
+            className="rounded-2xl border border-red-200 bg-white p-5 text-center text-slate-900 shadow-sm dark:border-red-900/70 dark:bg-slate-900 dark:text-slate-100"
           >
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-red-600">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950/70 dark:text-red-400">
               <AlertCircle className="h-6 w-6" />
             </div>
-            <p className="mt-3 text-sm font-bold text-slate-900">
+            <p className="mt-3 text-sm font-bold text-slate-900 dark:text-slate-100">
               Gagal Memuat Tugas
             </p>
-            <p className="mt-1 text-xs text-slate-600">{fetchError}</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {fetchError}
+            </p>
             <button
               type="button"
               onClick={() => void fetchTasks(false)}
@@ -947,20 +955,20 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
         {/* Loading State */}
         {isLoading ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-16 text-slate-500 shadow-sm">
-            <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-16 text-slate-500 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+            <Loader2 className="h-7 w-7 animate-spin text-emerald-600 dark:text-emerald-400" />
             <p className="text-sm font-semibold">Memuat daftar tugas Anda...</p>
           </div>
         ) : !fetchError && displayedTasks.length === 0 ? (
           /* Empty State */
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center shadow-sm">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               <ClipboardList className="h-6 w-6" />
             </div>
-            <p className="mt-3 text-base font-bold text-slate-900">
+            <p className="mt-3 text-base font-bold text-slate-900 dark:text-slate-100">
               Tidak ada tugas di kategori ini
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {activeFilter === "today"
                 ? "Semua tugas hari ini sudah beres atau belum ada penugasan baru."
                 : activeFilter === "revision"
@@ -975,7 +983,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               <button
                 type="button"
                 onClick={() => setActiveFilter("all")}
-                className="mt-4 inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="mt-4 inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
               >
                 Lihat Semua Tugas ({filterBuckets.all.length})
               </button>
@@ -1000,7 +1008,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               return (
                 <article
                   key={task.id}
-                  className={`rounded-2xl border bg-white p-4 shadow-sm dark:bg-slate-900 ${
+                  className={`rounded-2xl border bg-white p-4 text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100 ${
                     task.status === "REVISION"
                       ? "border-amber-300 ring-1 ring-amber-200 dark:border-amber-500/60 dark:ring-amber-500/20"
                       : task.status === "BLOCKED"
@@ -1034,7 +1042,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                       </span>
                     )}
                     {task.template && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                         <Repeat className="h-3 w-3" />
                         Rutin
                       </span>
@@ -1077,8 +1085,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                             task.dccSummary.totalItems > 0 &&
                             task.dccSummary.countedItems ===
                               task.dccSummary.totalItems
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-teal-50 text-teal-800"
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
                           }`}
                         >
                           <Boxes className="h-3.5 w-3.5" />
@@ -1089,8 +1097,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                           <span
                             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${
                               task.dccSummary.varianceItems > 0
-                                ? "bg-amber-50 text-amber-800"
-                                : "bg-emerald-50 text-emerald-700"
+                                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                             }`}
                           >
                             Match: {task.dccSummary.matchedItems} • Selisih:{" "}
@@ -1103,8 +1111,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
                           checkedCount === task.checklists.length
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-700"
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                         }`}
                       >
                         <CheckSquare className="h-3.5 w-3.5" />
@@ -1149,8 +1157,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold ${
                             proofList.length > 0
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-100 text-slate-600"
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                           }`}
                         >
                           <ImageIcon className="h-3.5 w-3.5" />
@@ -1164,8 +1172,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
                   {/* Catatan Revisi SPV bila REVISION */}
                   {task.status === "REVISION" && (
-                    <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-800">
+                    <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-100">
+                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
                         <AlertTriangle className="h-4 w-4 shrink-0" />
                         Catatan Revisi dari Leader/SPV
                       </p>
@@ -1178,8 +1186,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
                   {/* Catatan Kendala bila BLOCKED */}
                   {task.status === "BLOCKED" && task.staffNotes && (
-                    <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-                      <p className="text-xs font-bold uppercase tracking-wide text-red-700">
+                    <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-100">
+                      <p className="text-xs font-bold uppercase tracking-wide text-red-700 dark:text-red-300">
                         Kendala Dilaporkan
                       </p>
                       <p className="mt-1">{task.staffNotes}</p>
@@ -1212,8 +1220,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                       generalProofs.length > 0 ? generalProofs : dccEvidenceList;
                     if (proofList.length === 0) return null;
                     return (
-                      <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-                        <p className="mb-2 text-xs font-bold text-slate-700">
+                      <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+                        <p className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">
                           {task.taskType === "DCC"
                             ? `Foto Evidence DCC (${proofList.length})`
                             : `Foto Bukti Kerja (${proofList.length})`}{" "}
@@ -1225,7 +1233,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                               key={photo.path}
                               type="button"
                               onClick={() => setPreviewPhotoUrl(photo.url)}
-                              className="relative shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white"
+                              className="relative shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
@@ -1241,9 +1249,9 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                   })()}
 
                   {/* Action Buttons (min-h-[44px]) */}
-                  <div className="mt-4 border-t border-slate-100 pt-3">
+                  <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
                     {task.status === "APPROVED" ? (
-                      <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                      <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                         <Lock className="h-4 w-4 shrink-0" />
                         <span>
                           Disetujui SPV{" "}
@@ -1252,7 +1260,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                         </span>
                       </div>
                     ) : task.status === "WAITING_REVIEW" ? (
-                      <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800">
+                      <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
                         <Clock className="h-4 w-4 shrink-0" />
                         <span>Menunggu Pengecekan Leader/SPV</span>
                       </div>
@@ -1316,7 +1324,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                               <button
                                 type="button"
                                 onClick={() => openBlockerModal(task)}
-                                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100"
+                                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
                               >
                                 <AlertTriangle className="h-4 w-4 shrink-0" />
                                 <span>Kendala</span>
@@ -1325,7 +1333,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                             <button
                               type="button"
                               onClick={() => openHandoverModal(task)}
-                              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 ${
+                              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 ${
                                 task.status === "BLOCKED" ? "col-span-2" : ""
                               }`}
                             >
@@ -1384,14 +1392,14 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
       {/* Modal Form Penyelesaian Tugas Reguler (Checklist + Foto Kamera + Submit Review) */}
       {completingTask && completingTask.taskType !== "DCC" && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 sm:items-center sm:p-4">
-          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 dark:bg-slate-950/80 sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 sm:rounded-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5 dark:border-slate-800">
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
                   Penyelesaian Tugas
                 </p>
-                <h2 className="mt-0.5 text-lg font-bold text-slate-900">
+                <h2 className="mt-0.5 text-lg font-bold text-slate-900 dark:text-slate-100">
                   {completingTask.title}
                 </h2>
               </div>
@@ -1399,7 +1407,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 type="button"
                 onClick={() => setCompletingTaskId(null)}
                 aria-label="Tutup form penyelesaian"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1407,8 +1415,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
             {completingTask.status === "REVISION" &&
               completingTask.revisionNotes && (
-                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                  <p className="text-xs font-bold text-amber-800">
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-100">
+                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
                     Catatan Revisi SPV:
                   </p>
                   <p className="mt-0.5">{completingTask.revisionNotes}</p>
@@ -1418,9 +1426,9 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             {modalError && (
               <div
                 role="alert"
-                className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <span>{modalError}</span>
               </div>
             )}
@@ -1430,10 +1438,10 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               {completingTask.checklists.length > 0 && (
                 <div>
                   <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       1. Sub-Checklist Wajib
                     </h3>
-                    <span className="text-xs font-semibold text-slate-600">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                       {
                         completingTask.checklists.filter((c) => c.isChecked)
                           .length
@@ -1454,16 +1462,16 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                           }
                           className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${
                             item.isChecked
-                              ? "border-emerald-300 bg-emerald-50 text-emerald-950"
-                              : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-100"
+                              : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                           }`}
                         >
                           {isToggling ? (
-                            <Loader2 className="h-5 w-5 shrink-0 animate-spin text-blue-600" />
+                            <Loader2 className="h-5 w-5 shrink-0 animate-spin text-blue-600 dark:text-blue-400" />
                           ) : item.isChecked ? (
-                            <CheckSquare className="h-5 w-5 shrink-0 text-emerald-600" />
+                            <CheckSquare className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <Square className="h-5 w-5 shrink-0 text-slate-400" />
+                            <Square className="h-5 w-5 shrink-0 text-slate-400 dark:text-slate-500" />
                           )}
                           <span
                             className={
@@ -1488,16 +1496,16 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 return (
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {completingTask.checklists.length > 0 ? "2. " : "1. "}
                         Foto Bukti Kerja (Min. 1, Maks.{" "}
                         {MAX_PROOF_PHOTOS_PER_TASK})
                       </h3>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                         {uploadedPhotos.length}/{MAX_PROOF_PHOTOS_PER_TASK} foto
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                       Bisa unggah lebih dari 1 foto. Setiap foto otomatis
                       dikompresi di HP (maks 1280px, WebP, target &lt; 180KB)
                       agar hemat storage server.
@@ -1527,7 +1535,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                         type="button"
                         disabled={isUploadingProof || !canAddMore}
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-400 bg-blue-50 px-3.5 py-2.5 text-sm font-bold text-blue-800 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-400 bg-blue-50 px-3.5 py-2.5 text-sm font-bold text-blue-800 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/70 dark:bg-blue-950/50 dark:text-blue-200 dark:hover:bg-blue-900/50"
                       >
                         {isUploadingProof ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1545,15 +1553,15 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                         type="button"
                         disabled={isUploadingProof || !canAddMore}
                         onClick={() => galleryInputRef.current?.click()}
-                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-2.5 text-sm font-bold text-slate-800 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                       >
-                        <ImageIcon className="h-4 w-4 shrink-0 text-blue-600" />
+                        <ImageIcon className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
                         <span>Pilih Galeri (Banyak)</span>
                       </button>
                     </div>
 
                     {uploadMetaText && (
-                      <p className="mt-2 text-xs font-semibold text-emerald-700">
+                      <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                         {uploadMetaText}
                       </p>
                     )}
@@ -1566,7 +1574,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                           return (
                             <div
                               key={photo.path}
-                              className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                              className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"
                             >
                               <button
                                 type="button"
@@ -1612,7 +1620,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
               {/* 3. Catatan Hasil Kerja */}
               <div>
-                <label className="mb-1.5 block text-sm font-bold text-slate-900">
+                <label className="mb-1.5 block text-sm font-bold text-slate-900 dark:text-slate-100">
                   Catatan Pengerjaan (opsional)
                 </label>
                 <textarea
@@ -1621,7 +1629,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                   onChange={(e) => setCompletionNotes(e.target.value)}
                   disabled={isSubmittingReview}
                   placeholder="Tulis keterangan tambahan hasil pekerjaan..."
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </div>
 
@@ -1636,7 +1644,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 return (
                   <div className="space-y-2 pt-1">
                     {(missingChecklist || missingProof) && (
-                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
                         Syarat sebelum kirim review:{" "}
                         {[
                           missingChecklist
@@ -1655,7 +1663,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                         type="button"
                         onClick={() => setCompletingTaskId(null)}
                         disabled={isSubmittingReview || isUploadingProof}
-                        className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        className="min-h-[46px] rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                       >
                         Tutup
                       </button>
@@ -1687,24 +1695,24 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
       {/* Modal Laporkan Kendala (BLOCKED) */}
       {blockingTask && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h2 className="text-lg font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 dark:bg-slate-950/80 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Laporkan Kendala (BLOCKED)
               </h2>
               <button
                 type="button"
                 onClick={() => setBlockingTask(null)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <p className="mt-3 text-sm text-slate-600">
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
               Tugas:{" "}
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {blockingTask.title}
               </span>
             </p>
@@ -1712,16 +1720,16 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             {blockerError && (
               <div
                 role="alert"
-                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <span>{blockerError}</span>
               </div>
             )}
 
             <form onSubmit={handleSubmitBlocker} className="mt-4 space-y-4">
               <div>
-                <label className="mb-1.5 block text-sm font-bold text-slate-800">
+                <label className="mb-1.5 block text-sm font-bold text-slate-800 dark:text-slate-200">
                   Catatan Kendala Lapangan (Wajib)
                 </label>
                 <textarea
@@ -1731,7 +1739,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                   onChange={(e) => setBlockerNotes(e.target.value)}
                   disabled={isSubmittingBlocker}
                   placeholder="Jelaskan kendala yang menghambat pengerjaan tugas..."
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </div>
 
@@ -1740,7 +1748,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                   type="button"
                   onClick={() => setBlockingTask(null)}
                   disabled={isSubmittingBlocker}
-                  className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
                   Batal
                 </button>
@@ -1762,28 +1770,28 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
       {/* Modal Handover Shift */}
       {handoverTask && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h2 className="text-lg font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 dark:bg-slate-950/80 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 sm:rounded-2xl sm:p-6">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Handover / Oper Shift
               </h2>
               <button
                 type="button"
                 onClick={() => setHandoverTask(null)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <p className="mt-3 text-sm text-slate-600">
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
               Oper tugas{" "}
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {handoverTask.title}
               </span>{" "}
               ke rekan STAFF aktif di divisi{" "}
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {user.divisionName}
               </span>
               .
@@ -1792,15 +1800,15 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             {handoverError && (
               <div
                 role="alert"
-                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-200"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <span>{handoverError}</span>
               </div>
             )}
 
             {colleagues.length === 0 ? (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
                 Belum ada rekan STAFF aktif lain pada divisi{" "}
                 <strong>{user.divisionName}</strong> untuk menerima handover.
                 Hubungi Leader/SPV jika perlu pengalihan tugas.
@@ -1808,7 +1816,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             ) : (
               <form onSubmit={handleSubmitHandover} className="mt-4 space-y-4">
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-slate-800">
+                  <label className="mb-1.5 block text-sm font-bold text-slate-800 dark:text-slate-200">
                     Pilih Rekan STAFF Penerima
                   </label>
                   <select
@@ -1816,7 +1824,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                     value={handoverTargetId}
                     onChange={(e) => setHandoverTargetId(e.target.value)}
                     disabled={isSubmittingHandover}
-                    className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                    className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {colleagues.map((colleague) => (
                       <option key={colleague.id} value={colleague.id}>
@@ -1827,7 +1835,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-slate-800">
+                  <label className="mb-1.5 block text-sm font-bold text-slate-800 dark:text-slate-200">
                     Catatan Serah Terima (Wajib)
                   </label>
                   <textarea
@@ -1837,7 +1845,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                     onChange={(e) => setHandoverNotes(e.target.value)}
                     disabled={isSubmittingHandover}
                     placeholder="Contoh: Shift 1 selesai, progres sudah 50%, lanjutkan cek area rak C."
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
 
@@ -1846,7 +1854,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                     type="button"
                     onClick={() => setHandoverTask(null)}
                     disabled={isSubmittingHandover}
-                    className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                   >
                     Batal
                   </button>

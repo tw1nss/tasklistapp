@@ -35,7 +35,8 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { LogoutButton } from "@/components/LogoutButton";
+import { LogoutButton } from "@/components/logout-button";
+import { ThemeToggle } from "@/components/theme-provider";
 import { compressProofImage, formatBytes } from "@/lib/imageCompression";
 import type { SafeUser } from "@/lib/session";
 
@@ -633,7 +634,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
   const canSubmitReview = allChecklistChecked && hasProofPhoto;
 
   return (
-    <div className="min-h-screen bg-slate-100 pb-12">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-50 pb-12 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Floating Toast Notification */}
       {toast && (
         <div
@@ -643,14 +644,14 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
           <div
             className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-sm shadow-lg ${
               toast.type === "error"
-                ? "border-red-300 bg-red-50 text-red-900"
-                : "border-emerald-300 bg-emerald-50 text-emerald-900"
+                ? "border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100"
+                : "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
             }`}
           >
             {toast.type === "error" ? (
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
             ) : (
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             )}
             <p className="flex-1 font-medium leading-snug">{toast.message}</p>
             <button
@@ -666,29 +667,30 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
       )}
 
       {/* Sticky Mobile-First Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
-              <ClipboardList className="h-5 w-5" aria-hidden="true" />
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 shadow-xs backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <ClipboardList className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-bold text-slate-900">
-                Tugas Saya
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-sm font-bold leading-tight text-slate-900 dark:text-slate-100 sm:text-base">
+                {user.name}
               </h1>
-              <p className="truncate text-xs text-slate-600">
-                {user.name} &bull; {divisionName}
+              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400 sm:text-xs">
+                {divisionName} &bull; {user.role}
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ThemeToggle compact />
             <button
               type="button"
               onClick={() => void fetchMyTasks(true)}
               disabled={refreshing}
               aria-label="Muat ulang daftar tugas"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <RefreshCw
                 className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
@@ -698,20 +700,20 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
             {isLeader && (
               <Link
                 href="/dashboard"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <LayoutDashboard className="h-4 w-4" />
                 <span className="hidden sm:inline">Dashboard</span>
               </Link>
             )}
 
-            <LogoutButton label="Keluar" className="px-3 text-xs" />
+            <LogoutButton label="Keluar" compact />
           </div>
         </div>
 
         {/* Filter Cepat */}
-        <div className="mx-auto max-w-2xl border-t border-slate-100 px-4 py-2.5">
-          <div className="flex gap-2 overflow-x-auto pb-0.5">
+        <div className="mx-auto max-w-2xl border-t border-slate-100 px-4 py-2.5 dark:border-slate-800">
+          <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {filterTabs.map((tab) => {
               const isSelected = activeFilter === tab.key;
               return (
@@ -719,10 +721,10 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveFilter(tab.key)}
-                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  className={`inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
                     isSelected
-                      ? "bg-slate-900 text-white shadow-sm"
-                      : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -731,8 +733,8 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
                       isSelected
                         ? "bg-white/20 text-white"
                         : tab.alert
-                          ? "bg-orange-500 text-white"
-                          : "bg-slate-100 text-slate-700"
+                          ? "bg-amber-200 text-amber-950 dark:bg-amber-800/80 dark:text-amber-100"
+                          : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     }`}
                   >
                     {tab.count}
@@ -745,19 +747,21 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
       </header>
 
       <main className="mx-auto max-w-2xl space-y-4 px-4 pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
           <div className="flex items-center gap-2">
             <Building2 className="h-3.5 w-3.5 text-slate-400" />
             <span>
               Divisi:{" "}
-              <strong className="text-slate-900">{divisionName}</strong>
+              <strong className="text-slate-900 dark:text-slate-100">
+                {divisionName}
+              </strong>
             </span>
           </div>
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold ${
               isLeader
-                ? "bg-blue-100 text-blue-800"
-                : "bg-emerald-100 text-emerald-800"
+                ? "bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300"
+                : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
             }`}
           >
             <Shield className="h-3 w-3" />
@@ -767,23 +771,25 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
 
         {/* Loading State */}
         {loading ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white py-16 text-center shadow-sm">
-            <Loader2 className="mb-3 h-8 w-8 animate-spin text-emerald-600" />
-            <p className="text-sm font-semibold text-slate-800">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white py-16 text-center text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+            <Loader2 className="mb-3 h-8 w-8 animate-spin text-emerald-600 dark:text-emerald-400" />
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
               Memuat daftar tugas Anda...
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Mohon tunggu sebentar.
             </p>
           </div>
         ) : fetchError && tasks.length === 0 ? (
           /* Error Fallback Card */
-          <div className="rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm">
-            <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-red-600" />
-            <h2 className="text-base font-bold text-slate-900">
+          <div className="rounded-2xl border border-red-200 bg-white p-6 text-center text-slate-900 shadow-sm dark:border-red-900/70 dark:bg-slate-900 dark:text-slate-100">
+            <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-red-600 dark:text-red-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Gagal Memuat Daftar Tugas
             </h2>
-            <p className="mt-1 text-sm text-slate-600">{fetchError}</p>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {fetchError}
+            </p>
             <button
               type="button"
               onClick={() => void fetchMyTasks(false)}
@@ -795,12 +801,14 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
           </div>
         ) : filteredTasks.length === 0 ? (
           /* Empty State */
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-sm">
-            <ClipboardList className="mx-auto mb-3 h-11 w-11 text-slate-300" />
-            <h2 className="text-base font-bold text-slate-800">
-              Tidak ada tugas pada tab ini
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+              <ClipboardList className="h-6 w-6" />
+            </div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Tidak ada tugas di kategori ini
             </h2>
-            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">
+            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">
               {activeFilter === "today"
                 ? "Semua tugas hari ini sudah selesai atau belum ada penugasan baru untuk Anda."
                 : activeFilter === "in_progress"
@@ -815,7 +823,7 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               <button
                 type="button"
                 onClick={() => setActiveFilter("all")}
-                className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
               >
                 Lihat Semua Tugas ({counts.all})
               </button>
@@ -841,14 +849,14 @@ export function MyTasksClient({ user }: MyTasksClientProps) {
               return (
                 <article
                   key={task.id}
-                  className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${
+                  className={`overflow-hidden rounded-2xl border bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100 ${
                     task.status === "REVISION"
-                      ? "border-orange-300"
+                      ? "border-orange-300 dark:border-orange-600/60"
                       : task.status === "BLOCKED"
-                        ? "border-red-300"
+                        ? "border-red-300 dark:border-red-600/60"
                         : countdown.isOverdue
-                          ? "border-red-300"
-                          : "border-slate-200"
+                          ? "border-red-300 dark:border-red-600/50"
+                          : "border-slate-200 dark:border-slate-800"
                   }`}
                 >
                   <div className="space-y-3 p-4">
