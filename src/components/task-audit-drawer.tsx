@@ -8,6 +8,7 @@ import {
   Clock,
   History,
   Loader2,
+  Timer,
   X,
 } from "lucide-react";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/components/dcc-comparison-table";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import { formatRoleLabel } from "@/lib/constants";
+import { formatDuration, resolveTaskDurationSeconds } from "@/lib/duration";
 
 interface AuditLogEntry {
   id: string;
@@ -40,6 +42,10 @@ interface AuditTaskSummary {
   status: string;
   priority: string;
   dueAt: string;
+  startedAt?: string | null;
+  submittedAt?: string | null;
+  completedAt?: string | null;
+  durationSeconds?: number | null;
   proofUrls?: string[];
   proofUrl: string | null;
   staffNotes: string | null;
@@ -238,6 +244,19 @@ export function TaskAuditDrawer({ taskId, onClose }: TaskAuditDrawerProps) {
                     <Clock className="h-3.5 w-3.5" />
                     Deadline: {formatDateTime(task.dueAt)}
                   </p>
+                  {(() => {
+                    const dur = resolveTaskDurationSeconds(task);
+                    if (dur.seconds === null) return null;
+                    return (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-800 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200">
+                        <Timer className="h-3.5 w-3.5" />
+                        <span>
+                          Durasi Pengerjaan: {formatDuration(dur.seconds)}
+                          {dur.isLive ? " (berjalan)" : ""}
+                        </span>
+                      </p>
+                    );
+                  })()}
                   {task.taskType === "DCC" &&
                     task.dccItems &&
                     task.dccItems.length > 0 && (

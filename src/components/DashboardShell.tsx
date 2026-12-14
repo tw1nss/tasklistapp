@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   BarChart3,
   Building2,
   CalendarClock,
@@ -46,6 +47,7 @@ const NAV_ITEMS: NavItem[] = [
     requiresAllAccess: true,
   },
   { label: "Rekap", href: "/dashboard/reports", icon: BarChart3 },
+  { label: "Log", href: "/dashboard/logs", icon: Activity },
 ];
 
 export function DashboardShell({ user, children }: DashboardShellProps) {

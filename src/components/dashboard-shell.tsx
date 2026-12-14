@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   BarChart3,
   Boxes,
   Building2,
@@ -58,6 +59,7 @@ const NAV_ITEMS: NavItem[] = [
     allDivisionsOnly: true,
   },
   { label: "Rekap", href: "/dashboard/reports", icon: BarChart3 },
+  { label: "Log", href: "/dashboard/logs", icon: Activity },
 ];
 
 const DCC_NAV_ITEMS: NavItem[] = [

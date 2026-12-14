@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { requireAuthenticatedUser } from "@/lib/api-auth";
 import { addDaysToWibDate, formatWibDate } from "@/lib/date-time";
+import { computeDurationSeconds } from "@/lib/duration";
 import { prisma } from "@/lib/prisma";
 
 const ALLOWED_STATUS_MODES = ["APPROVED", "WAITING_REVIEW", "ALL_DONE"] as const;
@@ -144,6 +145,10 @@ export async function GET(request: NextRequest) {
     const rackFilterLower = rackFilter.toLowerCase();
     const uniqueRacks = new Set<string>();
     const uniqueTaskIds = new Set<string>();
+    const measuredTaskDurations = new Map<
+      string,
+      { durationSeconds: number; skuCount: number }
+    >();
 
     let totalSku = 0;
     let matchedSku = 0;
@@ -158,6 +163,18 @@ export async function GET(request: NextRequest) {
     const flattenedItems = [];
 
     for (const task of tasks) {
+      const taskEffectiveDuration =
+        task.durationSeconds !== null && task.durationSeconds !== undefined
+          ? task.durationSeconds
+          : task.startedAt && (task.submittedAt || task.completedAt)
+            ? computeDurationSeconds(
+                task.startedAt,
+                task.submittedAt ?? task.completedAt
+              )
+            : null;
+
+      let matchedCountInTask = 0;
+
       for (const item of task.dccItems) {
         if (rackFilterLower) {
           const matchRack = item.rackName
@@ -169,6 +186,7 @@ export async function GET(request: NextRequest) {
           if (!matchRack && !matchSloc) continue;
         }
 
+        matchedCountInTask += 1;
         uniqueTaskIds.add(task.id);
         if (item.rackName.trim()) {
           uniqueRacks.add(item.rackName.trim());
@@ -215,6 +233,11 @@ export async function GET(request: NextRequest) {
           taskStatus: task.status,
           taskCreatedAt: task.createdAt.toISOString(),
           taskDueAt: task.dueAt.toISOString(),
+          taskStartedAt: task.startedAt ? task.startedAt.toISOString() : null,
+          taskSubmittedAt: task.submittedAt
+            ? task.submittedAt.toISOString()
+            : null,
+          taskDurationSeconds: taskEffectiveDuration,
           taskCompletedAt: task.completedAt
             ? task.completedAt.toISOString()
             : null,
@@ -248,9 +271,26 @@ export async function GET(request: NextRequest) {
           labelSloc: item.labelSloc,
           itemNotes: item.itemNotes,
           isCounted: item.isCounted,
+          countedAt: item.countedAt ? item.countedAt.toISOString() : null,
           updatedAt: item.updatedAt.toISOString(),
         });
       }
+
+      if (matchedCountInTask > 0 && taskEffectiveDuration !== null) {
+        measuredTaskDurations.set(task.id, {
+          durationSeconds: taskEffectiveDuration,
+          skuCount: matchedCountInTask,
+        });
+      }
+    }
+
+    let totalDurationSeconds = 0;
+    let measuredTaskCount = 0;
+    let measuredSkuCount = 0;
+    for (const entry of measuredTaskDurations.values()) {
+      totalDurationSeconds += entry.durationSeconds;
+      measuredTaskCount += 1;
+      measuredSkuCount += entry.skuCount;
     }
 
     return NextResponse.json({
@@ -278,6 +318,16 @@ export async function GET(request: NextRequest) {
         totalSales: round3(totalSales),
         totalActualQty: round3(totalActualQty),
         totalVarianceQty: round3(totalVarianceQty),
+        totalDurationSeconds: measuredTaskCount > 0 ? totalDurationSeconds : null,
+        measuredTaskCount,
+        avgTaskDurationSeconds:
+          measuredTaskCount > 0
+            ? Math.round(totalDurationSeconds / measuredTaskCount)
+            : null,
+        avgSkuDurationSeconds:
+          measuredSkuCount > 0
+            ? Math.round(totalDurationSeconds / measuredSkuCount)
+            : null,
       },
       rackOptions: allUserRackRows.map((r) => r.rackName).filter(Boolean),
       items: flattenedItems,

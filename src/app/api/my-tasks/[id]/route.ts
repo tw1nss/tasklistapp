@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseJsonBody, requireAuthenticatedUser } from "@/lib/api-auth";
 import { checkDccItemCompleteness, computeDccSummary } from "@/lib/dcc-filters";
+import { computeDurationSeconds } from "@/lib/duration";
 import { prisma } from "@/lib/prisma";
 import { buildProofUrls, parseProofPaths } from "@/lib/proof-paths";
 import { staffTaskActionSchema } from "@/lib/validations";
@@ -134,11 +135,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         );
       }
 
+      const now = new Date();
       const updated = await prisma.$transaction(async (tx) => {
         const task = await tx.task.update({
           where: { id: existing.id },
           data: {
             status: "IN_PROGRESS",
+            startedAt: existing.startedAt ?? now,
             updatedBy: user.id,
           },
           include: MY_TASK_INCLUDE,
@@ -342,12 +345,22 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         ? payload.staffNotes || null
         : existing.staffNotes;
 
+    const now = new Date();
+    const effectiveStartedAt = existing.startedAt ?? existing.createdAt;
+    const computedDurationSeconds = computeDurationSeconds(
+      effectiveStartedAt,
+      now
+    );
+
     const updated = await prisma.$transaction(async (tx) => {
       const task = await tx.task.update({
         where: { id: existing.id },
         data: {
           status: "WAITING_REVIEW",
-          completedAt: new Date(),
+          startedAt: existing.startedAt ?? effectiveStartedAt,
+          submittedAt: now,
+          completedAt: now,
+          durationSeconds: computedDurationSeconds,
           staffNotes: nextStaffNotes,
           updatedBy: user.id,
         },
@@ -364,6 +377,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             status: "WAITING_REVIEW",
             proofPhotoPath: task.proofPhotoPath,
             staffNotes: task.staffNotes,
+            submittedAt: now.toISOString(),
+            durationSeconds: computedDurationSeconds,
           }),
           notes:
             task.staffNotes ||

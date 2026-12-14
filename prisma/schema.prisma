@@ -73,10 +73,13 @@ model Task {
   priority       String // "LOW" | "MEDIUM" | "HIGH"
   status         String          @default("PENDING") // "PENDING" | "IN_PROGRESS" | "BLOCKED" | "WAITING_REVIEW" | "REVISION" | "APPROVED"
   dueAt          DateTime
-  proofPhotoPath String?
-  staffNotes     String?
-  revisionNotes  String?
-  completedAt    DateTime?
+  proofPhotoPath  String?
+  staffNotes      String?
+  revisionNotes   String?
+  startedAt       DateTime?
+  submittedAt     DateTime?
+  durationSeconds Int?
+  completedAt     DateTime?
   approvedAt     DateTime?
   approvedBy     String?
   approver       User?           @relation("TaskApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
@@ -124,8 +127,9 @@ model DccTaskItem {
   evidencePhoto1      String?
   evidencePhoto2      String?
   itemNotes           String?
-  isCounted           Boolean  @default(false)
-  updatedAt           DateTime @updatedAt
+  isCounted           Boolean   @default(false)
+  countedAt           DateTime?
+  updatedAt           DateTime  @updatedAt
 
   @@index([taskId])
   @@index([rackName])
@@ -161,18 +165,36 @@ model TaskAuditLog {
 }
 
 model SupersetConfig {
-  id               String    @id @default(uuid())
-  baseUrl          String    @default("https://dash.astronauts.id")
-  cookieHeader     String    @default("")
-  csrfToken        String?
-  stockOnhandChart String?
-  slocMasterChart  String?
-  msltcChart       String?
-  rackMasterChart  String?
-  lastSyncAt       DateTime?
-  lastSyncStatus   String?
-  updatedBy        String?
-  updatedAt        DateTime  @updatedAt
+  id                      String    @id @default(uuid())
+  baseUrl                 String    @default("https://dash.astronauts.id")
+  cookieHeader            String    @default("")
+  csrfToken               String?
+  stockOnhandChart        String?
+  slocMasterChart         String?
+  msltcChart              String?
+  rackMasterChart         String?
+  autoSyncEnabled         Boolean   @default(true)
+  autoSyncIntervalMinutes Int       @default(30)
+  nextAutoSyncAt          DateTime?
+  lastSyncAt              DateTime?
+  lastSyncStatus          String?
+  updatedBy               String?
+  updatedAt               DateTime  @updatedAt
+}
+
+model SyncLog {
+  id          String   @id @default(uuid())
+  triggerType String // "AUTO_30M" | "MANUAL"
+  sourceName  String // "Stock Update Onhand" | "Rack Master" | "SLOC Master" | "MSLTC" | "ALL"
+  status      String // "SUCCESS" | "FAILED" | "COOKIE_EXPIRED"
+  rowsSynced  Int      @default(0)
+  durationMs  Int      @default(0)
+  message     String?
+  triggeredBy String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([status])
 }
 
 model StockOnhand {

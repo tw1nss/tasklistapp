@@ -1,3 +1,5 @@
+import { formatDuration } from "@/lib/duration";
+
 export interface StaffDccReportItem {
   id: string;
   taskId: string;
@@ -5,6 +7,9 @@ export interface StaffDccReportItem {
   taskStatus: string;
   taskCreatedAt: string;
   taskDueAt: string;
+  taskStartedAt?: string | null;
+  taskSubmittedAt?: string | null;
+  taskDurationSeconds?: number | null;
   taskCompletedAt: string | null;
   taskApprovedAt: string | null;
   approverName: string | null;
@@ -49,6 +54,10 @@ export interface StaffDccReportSummary {
   totalSales: number;
   totalActualQty: number;
   totalVarianceQty: number;
+  totalDurationSeconds?: number | null;
+  measuredTaskCount?: number;
+  avgTaskDurationSeconds?: number | null;
+  avgSkuDurationSeconds?: number | null;
 }
 
 export interface StaffDccReportMeta {
@@ -137,6 +146,16 @@ export function buildWhatsAppDccReportMessage(
     `• Sales          : ${formatNum(summary.totalSales)}`,
     `• Total Fisik    : ${formatNum(summary.totalActualQty)} (Sys: ${formatNum(summary.totalSystemQty)})`
   );
+
+  if (
+    summary.totalDurationSeconds !== null &&
+    summary.totalDurationSeconds !== undefined
+  ) {
+    lines.push(
+      `• Total Durasi   : ${formatDuration(summary.totalDurationSeconds)}`,
+      `• Avg Waktu/Tugas: ${formatDuration(summary.avgTaskDurationSeconds)}`
+    );
+  }
 
   if (items.length === 0) {
     lines.push("", "_Tidak ada item DCC pada filter ini._");
@@ -313,6 +332,7 @@ export function buildStaffDccCsv(items: StaffDccReportItem[]): string {
     "Label Barcode",
     "Label SLOC",
     "Alasan Bad",
+    "Durasi Pengerjaan",
     "Status",
   ];
 
@@ -348,6 +368,7 @@ export function buildStaffDccCsv(items: StaffDccReportItem[]): string {
         item.labelBarcodeProduct ?? "",
         item.labelSloc ?? "",
         item.badReason ?? "",
+        formatDuration(item.taskDurationSeconds),
         item.taskStatus,
       ]
         .map((cell) => escapeCsvCell(cell))
@@ -399,7 +420,7 @@ export async function exportStaffDccPdf(
     20
   );
   doc.text(
-    `Tanggal Cetak: ${printedAtWib} WIB${meta.rack ? `   |   Filter Rack: ${meta.rack}` : ""}`,
+    `Tanggal Cetak: ${printedAtWib} WIB${meta.rack ? `   |   Filter Rack: ${meta.rack}` : ""}   |   Total Durasi: ${formatDuration(summary.totalDurationSeconds)}   |   Avg Waktu/Tugas: ${formatDuration(summary.avgTaskDurationSeconds)}`,
     14,
     25
   );

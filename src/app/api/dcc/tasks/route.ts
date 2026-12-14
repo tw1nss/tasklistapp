@@ -18,6 +18,7 @@ import {
   resolveMsltcMeta,
   resolveRackMeta,
 } from "@/lib/dcc-filters";
+import { computeDurationSeconds } from "@/lib/duration";
 import { prisma } from "@/lib/prisma";
 import {
   createDccTasksSchema,
@@ -203,6 +204,9 @@ export async function GET(request: NextRequest) {
     let waitingReviewCount = 0;
     let approvedCount = 0;
     let totalVarianceItems = 0;
+    let globalDurationSeconds = 0;
+    let globalMeasuredTasks = 0;
+    let globalMeasuredSkus = 0;
 
     const staffMap = new Map<
       string,
@@ -224,6 +228,9 @@ export async function GET(request: NextRequest) {
         revisionCount: number;
         approvedCount: number;
         varianceItems: number;
+        totalDurationSeconds: number;
+        measuredTaskCount: number;
+        measuredSkuCount: number;
       }
     >();
 
@@ -241,6 +248,25 @@ export async function GET(request: NextRequest) {
       else if (task.status === "WAITING_REVIEW") waitingReviewCount += 1;
       else if (task.status === "APPROVED") approvedCount += 1;
       else inProgressCount += 1;
+
+      const effectiveDurationSeconds =
+        task.durationSeconds !== null && task.durationSeconds !== undefined
+          ? task.durationSeconds
+          : task.startedAt && (task.submittedAt || task.completedAt)
+            ? computeDurationSeconds(
+                task.startedAt,
+                task.submittedAt ?? task.completedAt
+              )
+            : null;
+
+      if (
+        effectiveDurationSeconds !== null &&
+        (task.status === "WAITING_REVIEW" || task.status === "APPROVED")
+      ) {
+        globalDurationSeconds += effectiveDurationSeconds;
+        globalMeasuredTasks += 1;
+        globalMeasuredSkus += dccSummary.totalItems;
+      }
 
       const staffEntry = staffMap.get(task.assignee.id) ?? {
         userId: task.assignee.id,
@@ -260,6 +286,9 @@ export async function GET(request: NextRequest) {
         revisionCount: 0,
         approvedCount: 0,
         varianceItems: 0,
+        totalDurationSeconds: 0,
+        measuredTaskCount: 0,
+        measuredSkuCount: 0,
       };
 
       staffEntry.taskCount += 1;
@@ -267,6 +296,15 @@ export async function GET(request: NextRequest) {
       staffEntry.skuCount += dccSummary.totalItems;
       staffEntry.countedSkuCount += dccSummary.countedItems;
       staffEntry.varianceItems += dccSummary.varianceItems;
+
+      if (
+        effectiveDurationSeconds !== null &&
+        (task.status === "WAITING_REVIEW" || task.status === "APPROVED")
+      ) {
+        staffEntry.totalDurationSeconds += effectiveDurationSeconds;
+        staffEntry.measuredTaskCount += 1;
+        staffEntry.measuredSkuCount += dccSummary.totalItems;
+      }
 
       if (task.status === "PENDING") staffEntry.pendingCount += 1;
       else if (task.status === "IN_PROGRESS") staffEntry.inProgressCount += 1;
@@ -284,6 +322,7 @@ export async function GET(request: NextRequest) {
 
       return {
         ...task,
+        durationSeconds: effectiveDurationSeconds,
         isOverdue: task.status !== "APPROVED" && task.dueAt < now,
         uniqueRacks: taskRacks,
         dccSummary,
@@ -309,6 +348,16 @@ export async function GET(request: NextRequest) {
         revisionCount: entry.revisionCount,
         approvedCount: entry.approvedCount,
         varianceItems: entry.varianceItems,
+        totalDurationSeconds: entry.totalDurationSeconds,
+        measuredTaskCount: entry.measuredTaskCount,
+        avgTaskDurationSeconds:
+          entry.measuredTaskCount > 0
+            ? Math.round(entry.totalDurationSeconds / entry.measuredTaskCount)
+            : null,
+        avgSkuDurationSeconds:
+          entry.measuredSkuCount > 0
+            ? Math.round(entry.totalDurationSeconds / entry.measuredSkuCount)
+            : null,
         progressPct:
           entry.taskCount > 0
             ? Math.round((entry.completedTaskCount / entry.taskCount) * 100)
@@ -338,6 +387,16 @@ export async function GET(request: NextRequest) {
         waitingReviewCount,
         approvedCount,
         totalVarianceItems,
+        totalDurationSeconds: globalDurationSeconds,
+        measuredTaskCount: globalMeasuredTasks,
+        avgTaskDurationSeconds:
+          globalMeasuredTasks > 0
+            ? Math.round(globalDurationSeconds / globalMeasuredTasks)
+            : null,
+        avgSkuDurationSeconds:
+          globalMeasuredSkus > 0
+            ? Math.round(globalDurationSeconds / globalMeasuredSkus)
+            : null,
       },
       staffGroups,
       tasks: formattedTasks,

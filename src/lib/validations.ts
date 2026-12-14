@@ -329,6 +329,13 @@ export const updateSupersetConfigSchema = z.object({
   slocMasterChart: optionalSupersetChartSchema,
   msltcChart: optionalSupersetChartSchema,
   rackMasterChart: optionalSupersetChartSchema,
+  autoSyncEnabled: z.boolean().optional(),
+  autoSyncIntervalMinutes: z
+    .number()
+    .int()
+    .min(5, "Interval auto-sync minimal 5 menit")
+    .max(1440, "Interval auto-sync maksimal 1440 menit")
+    .optional(),
 });
 
 export const dccSyncRequestSchema = z.object({

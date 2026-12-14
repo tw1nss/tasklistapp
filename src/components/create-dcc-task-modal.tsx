@@ -721,8 +721,9 @@ export function CreateDccTaskModal({
                   {(summary?.totalRecords ?? 0).toLocaleString("id-ID")} SKU)
                 </p>
                 <p className="mt-0.5 text-[11px] opacity-80">
-                  Memproses seluruh baris sesuai filter aktif tanpa batas
-                  maksimal (batch chunking).
+                  Mengambil seluruh{" "}
+                  {(summary?.totalRecords ?? 0).toLocaleString("id-ID")} baris
+                  sesuai filter aktif (tanpa batas maksimal).
                 </p>
               </button>
 

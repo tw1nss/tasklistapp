@@ -18,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Timer,
   Users,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import { formatRoleLabel } from "@/lib/constants";
+import { formatDuration, resolveTaskDurationSeconds } from "@/lib/duration";
 
 interface DivisionOption {
   id: string;
@@ -43,6 +45,9 @@ interface ReviewTaskItem {
   priority: "LOW" | "MEDIUM" | "HIGH";
   status: string;
   dueAt: string;
+  startedAt?: string | null;
+  submittedAt?: string | null;
+  durationSeconds?: number | null;
   completedAt: string | null;
   isOverdue: boolean;
   proofPhotoPath: string | null;
@@ -568,8 +573,21 @@ export function DashboardClient({
                           </p>
                           <p className="mt-1 text-xs text-slate-500">
                             Deadline: {formatDateTime(task.dueAt)} • Selesai
-                            dikirim: {formatDateTime(task.completedAt)}
+                            dikirim: {formatDateTime(task.submittedAt ?? task.completedAt)}
                           </p>
+                          {(() => {
+                            const dur = resolveTaskDurationSeconds(task);
+                            if (dur.seconds === null) return null;
+                            return (
+                              <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-800 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200">
+                                <Timer className="h-3.5 w-3.5" />
+                                <span>
+                                  Durasi Pengerjaan:{" "}
+                                  {formatDuration(dur.seconds)}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <button

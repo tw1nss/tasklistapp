@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { computeDurationSeconds } from "@/lib/duration";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser } from "@/lib/session";
 import { isValidUuid } from "@/lib/rbac";
@@ -169,6 +170,12 @@ export async function POST(
 
     const nextStaffNotes =
       rawStaffNotes.length > 0 ? rawStaffNotes : existing.staffNotes;
+    const now = new Date();
+    const effectiveStartedAt = existing.startedAt ?? existing.createdAt;
+    const nextDurationSeconds =
+      nextStatus === "WAITING_REVIEW"
+        ? computeDurationSeconds(effectiveStartedAt, now)
+        : existing.durationSeconds;
 
     const updatedTask = await prisma.$transaction(async (tx) => {
       const updated = await tx.task.update({
@@ -176,8 +183,17 @@ export async function POST(
         data: {
           status: nextStatus,
           staffNotes: nextStaffNotes,
+          startedAt:
+            nextStatus === "IN_PROGRESS"
+              ? existing.startedAt ?? now
+              : nextStatus === "WAITING_REVIEW"
+                ? existing.startedAt ?? effectiveStartedAt
+                : existing.startedAt,
+          submittedAt:
+            nextStatus === "WAITING_REVIEW" ? now : existing.submittedAt,
           completedAt:
-            nextStatus === "WAITING_REVIEW" ? new Date() : existing.completedAt,
+            nextStatus === "WAITING_REVIEW" ? now : existing.completedAt,
+          durationSeconds: nextDurationSeconds,
           updatedBy: user.username,
         },
         include: {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  Activity,
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -17,6 +18,7 @@ import {
   RefreshCw,
   Save,
   ShieldAlert,
+  Timer,
   X,
 } from "lucide-react";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
@@ -37,6 +39,9 @@ interface SupersetConfigView {
   slocMasterChart: string;
   msltcChart: string;
   rackMasterChart: string;
+  autoSyncEnabled: boolean;
+  autoSyncIntervalMinutes: number;
+  nextAutoSyncAt: string | null;
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
   updatedAt: string | null;
@@ -158,6 +163,8 @@ export function DccSettingsClient() {
   const [slocMasterChart, setSlocMasterChart] = useState("");
   const [msltcChart, setMsltcChart] = useState("");
   const [rackMasterChart, setRackMasterChart] = useState("");
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState(true);
+  const [isTogglingAutoSync, setIsTogglingAutoSync] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [syncingTarget, setSyncingTarget] = useState<
@@ -189,6 +196,7 @@ export function DccSettingsClient() {
       setSlocMasterChart(cfg.slocMasterChart || "");
       setMsltcChart(cfg.msltcChart || "");
       setRackMasterChart(cfg.rackMasterChart || "");
+      setAutoSyncEnabled(cfg.autoSyncEnabled ?? true);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal memuat konfigurasi DCC."
@@ -290,6 +298,10 @@ export function DccSettingsClient() {
             ? {
                 ...prev,
                 lastSyncAt: data.lastSyncAt,
+                nextAutoSyncAt:
+                  data.nextAutoSyncAt !== undefined
+                    ? data.nextAutoSyncAt
+                    : prev.nextAutoSyncAt,
                 lastSyncStatus: data.lastSyncStatus ?? prev.lastSyncStatus,
               }
             : prev
@@ -315,6 +327,43 @@ export function DccSettingsClient() {
       setError("Koneksi ke server terputus saat menjalankan sync.");
     } finally {
       setSyncingTarget(null);
+    }
+  }
+
+  async function handleToggleAutoSync() {
+    if (!canEditConfig || isTogglingAutoSync) return;
+    const nextValue = !autoSyncEnabled;
+    setIsTogglingAutoSync(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const res = await fetch("/api/dcc/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          autoSyncEnabled: nextValue,
+          autoSyncIntervalMinutes: config?.autoSyncIntervalMinutes ?? 30,
+        }),
+      });
+      if (handleUnauthorizedResponse(res)) return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error || "Gagal mengubah status Auto-Sync.");
+        return;
+      }
+
+      setConfig(data.config);
+      setAutoSyncEnabled(Boolean(data.config?.autoSyncEnabled));
+      setNotice(
+        nextValue
+          ? `Auto-Sync Realtime (setiap ${data.config?.autoSyncIntervalMinutes ?? 30} menit) diaktifkan.`
+          : "Auto-Sync Realtime dinonaktifkan."
+      );
+    } catch {
+      setError("Koneksi terputus saat mengubah pengaturan Auto-Sync.");
+    } finally {
+      setIsTogglingAutoSync(false);
     }
   }
 
@@ -367,6 +416,130 @@ export function DccSettingsClient() {
           </button>
         </div>
       </div>
+
+      {/* Kartu Status Auto-Sync Realtime (Setiap 30 Menit) */}
+      <section className="rounded-2xl border border-teal-200 bg-gradient-to-r from-teal-50/80 via-white to-emerald-50/60 p-5 shadow-xs dark:border-teal-900/60 dark:from-teal-950/40 dark:via-slate-900 dark:to-emerald-950/30">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                autoSyncEnabled
+                  ? "bg-teal-600 text-white shadow-xs"
+                  : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+              }`}
+            >
+              <Timer className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Auto-Sync Realtime (Setiap{" "}
+                  {config?.autoSyncIntervalMinutes ?? 30} Menit)
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    autoSyncEnabled
+                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"
+                      : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      autoSyncEnabled
+                        ? "animate-pulse bg-emerald-600 dark:bg-emerald-400"
+                        : "bg-slate-500"
+                    }`}
+                  />
+                  {autoSyncEnabled ? "AKTIF" : "NONAKTIF"}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                Server otomatis menarik pembaruan Stock Update Onhand &amp;
+                master aktif di background setiap{" "}
+                {config?.autoSyncIntervalMinutes ?? 30} menit dan mencatat
+                riwayatnya ke menu Log.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                  Sync Terakhir:{" "}
+                  <strong>{formatDateTime(config?.lastSyncAt ?? null)}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Timer className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  Jadwal Berikutnya:{" "}
+                  <strong>
+                    {autoSyncEnabled
+                      ? config?.nextAutoSyncAt
+                        ? formatDateTime(config.nextAutoSyncAt)
+                        : "Menunggu jadwal aktif"
+                      : "Nonaktif"}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Switch ON/OFF Auto-Sync */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoSyncEnabled}
+              disabled={!canEditConfig || isTogglingAutoSync || isLoading}
+              onClick={() => void handleToggleAutoSync()}
+              className={`inline-flex min-h-[42px] items-center gap-2.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                autoSyncEnabled
+                  ? "border-teal-300 bg-teal-50 text-teal-900 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-200"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+            >
+              <span
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                  autoSyncEnabled
+                    ? "bg-teal-600"
+                    : "bg-slate-300 dark:bg-slate-600"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                    autoSyncEnabled ? "translate-x-4" : "translate-x-1"
+                  }`}
+                />
+              </span>
+              <span>
+                {isTogglingAutoSync
+                  ? "Menyimpan..."
+                  : autoSyncEnabled
+                    ? "Auto-Sync ON"
+                    : "Auto-Sync OFF"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={syncingTarget !== null || isLoading || isSaving}
+              onClick={() => void handleSync("all")}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
+            >
+              {syncingTarget === "all" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              <span>Jalankan Sync Sekarang</span>
+            </button>
+
+            <Link
+              href="/dashboard/logs"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>Lihat Log Sync</span>
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {/* Kartu Status Jumlah Record & Sync Per Sumber */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

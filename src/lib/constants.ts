@@ -62,7 +62,7 @@ export const AUDIT_ACTIONS = [
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 export const MAX_PROOF_PHOTOS_PER_TASK = 5;
-export const DCC_DB_CHUNK_SIZE = 350;
+export const DCC_DB_CHUNK_SIZE = 300;
 
 export const TASK_TYPES = ["GENERAL", "DCC"] as const;
 export type TaskType = (typeof TASK_TYPES)[number];

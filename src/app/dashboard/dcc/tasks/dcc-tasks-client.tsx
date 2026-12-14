@@ -20,6 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Timer,
   Trash2,
   Users,
   X,
@@ -33,6 +34,11 @@ import {
 import { TaskAuditDrawer } from "@/components/task-audit-drawer";
 import { handleUnauthorizedResponse } from "@/lib/client-auth";
 import type { UserRole } from "@/lib/constants";
+import {
+  formatDuration,
+  formatDurationCompact,
+  resolveTaskDurationSeconds,
+} from "@/lib/duration";
 
 interface DivisionOption {
   id: string;
@@ -66,6 +72,10 @@ interface StaffGroupSummary {
   revisionCount: number;
   approvedCount: number;
   varianceItems: number;
+  totalDurationSeconds: number;
+  measuredTaskCount: number;
+  avgTaskDurationSeconds: number | null;
+  avgSkuDurationSeconds: number | null;
   progressPct: number;
 }
 
@@ -84,6 +94,10 @@ interface DccTaskRow {
     | "REVISION"
     | "APPROVED";
   dueAt: string;
+  startedAt: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  durationSeconds: number | null;
   createdAt: string;
   isOverdue: boolean;
   division: { id: string; name: string };
@@ -104,6 +118,10 @@ interface DccTasksApiResponse {
     waitingReviewCount: number;
     approvedCount: number;
     totalVarianceItems: number;
+    totalDurationSeconds: number;
+    measuredTaskCount: number;
+    avgTaskDurationSeconds: number | null;
+    avgSkuDurationSeconds: number | null;
   };
   staffGroups: StaffGroupSummary[];
   tasks: DccTaskRow[];
@@ -191,6 +209,7 @@ export function DccTasksClient({
   const [dccModalOpen, setDccModalOpen] = useState(false);
   const [auditTaskId, setAuditTaskId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -269,6 +288,27 @@ export function DccTasksClient({
   const staffGroups = useMemo(() => data?.staffGroups ?? [], [data]);
   const summary = data?.summary;
   const filterOptions = data?.filterOptions;
+
+  const hasLiveRunningTask = useMemo(
+    () =>
+      tasks.some(
+        (t) =>
+          Boolean(t.startedAt) &&
+          (t.status === "IN_PROGRESS" ||
+            t.status === "BLOCKED" ||
+            t.status === "REVISION")
+      ),
+    [tasks]
+  );
+
+  useEffect(() => {
+    if (viewMode !== "detail" || !hasLiveRunningTask) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [viewMode, hasLiveRunningTask]);
 
   const allVisibleSelected =
     tasks.length > 0 && tasks.every((t) => selectedTaskIds.has(t.id));
@@ -442,93 +482,120 @@ export function DccTasksClient({
         </div>
       )}
 
-      {/* Kartu Statistik Atas (6 KPI Cards) */}
-      <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+      {/* Kartu Statistik Atas (7 KPI Cards termasuk Average Waktu Pengerjaan) */}
+      <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Total Tugas DCC
             </span>
-            <Boxes className="h-4 w-4 text-teal-600" />
+            <Boxes className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">
+          <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
             {isLoading ? "—" : (summary?.totalTasks ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
             {staffGroups.length} Staff aktif
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Total SKU / Rak
             </span>
-            <Layers className="h-4 w-4 text-indigo-600" />
+            <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">
+          <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
             {isLoading ? "—" : (summary?.totalSku ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
             {summary?.totalUniqueRacks ?? 0} rak unik
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Belum Dikerjakan
             </span>
-            <Clock className="h-4 w-4 text-slate-500" />
+            <Clock className="h-4 w-4 text-slate-500 dark:text-slate-400" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-800">
+          <p className="mt-2 text-2xl font-extrabold text-slate-800 dark:text-slate-100">
             {isLoading ? "—" : (summary?.notStartedCount ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Status PENDING</p>
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Status PENDING</p>
         </div>
 
-        <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-4 shadow-xs">
+        <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-4 shadow-xs dark:border-purple-900/60 dark:bg-purple-950/30">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-purple-700">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-purple-700 dark:text-purple-300">
               Waiting Review
             </span>
-            <Eye className="h-4 w-4 text-purple-600" />
+            <Eye className="h-4 w-4 text-purple-600 dark:text-purple-400" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-purple-800">
+          <p className="mt-2 text-2xl font-extrabold text-purple-800 dark:text-purple-200">
             {isLoading ? "—" : (summary?.waitingReviewCount ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-purple-600">
+          <p className="mt-0.5 text-[11px] text-purple-600 dark:text-purple-400">
             Menunggu cek SPV
           </p>
         </div>
 
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
               Approved
             </span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-emerald-800">
+          <p className="mt-2 text-2xl font-extrabold text-emerald-800 dark:text-emerald-200">
             {isLoading ? "—" : (summary?.approvedCount ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-emerald-600">
+          <p className="mt-0.5 text-[11px] text-emerald-600 dark:text-emerald-400">
             Selesai disetujui
           </p>
         </div>
 
-        <div className="rounded-2xl border border-red-200 bg-red-50/40 p-4 shadow-xs">
+        <div className="rounded-2xl border border-red-200 bg-red-50/40 p-4 shadow-xs dark:border-red-900/60 dark:bg-red-950/30">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-red-700">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-red-700 dark:text-red-300">
               Total Item Selisih
             </span>
-            <AlertTriangle className="h-4 w-4 text-red-600" />
+            <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400" />
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-red-700">
+          <p className="mt-2 text-2xl font-extrabold text-red-700 dark:text-red-300">
             {isLoading ? "—" : (summary?.totalVarianceItems ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-red-600">
+          <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">
             SKU variance ≠ 0
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-cyan-200 bg-cyan-50/40 p-4 shadow-xs dark:border-cyan-900/60 dark:bg-cyan-950/30 sm:col-span-2 lg:col-span-2 xl:col-span-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-cyan-800 dark:text-cyan-300">
+              Avg Waktu Kerja
+            </span>
+            <Timer className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />
+          </div>
+          <p
+            className="mt-2 text-base font-extrabold leading-tight text-cyan-900 dark:text-cyan-100"
+            title={formatDuration(summary?.avgTaskDurationSeconds)}
+          >
+            {isLoading
+              ? "—"
+              : summary?.avgTaskDurationSeconds !== null &&
+                  summary?.avgTaskDurationSeconds !== undefined
+                ? formatDuration(summary.avgTaskDurationSeconds)
+                : "-"}
+          </p>
+          <p className="mt-1 text-[11px] text-cyan-700 dark:text-cyan-400">
+            Avg/SKU:{" "}
+            {summary?.avgSkuDurationSeconds !== null &&
+            summary?.avgSkuDurationSeconds !== undefined
+              ? formatDuration(summary.avgSkuDurationSeconds)
+              : "-"}
           </p>
         </div>
       </section>
@@ -799,6 +866,27 @@ export function DccTasksClient({
                     </div>
                   </div>
 
+                  {/* Average Waktu Pengerjaan per Tugas & per SKU */}
+                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-cyan-100 bg-cyan-50/60 px-3 py-2 text-xs dark:border-cyan-900/50 dark:bg-cyan-950/30">
+                    <div>
+                      <p className="flex items-center gap-1 text-[10px] font-bold uppercase text-cyan-800 dark:text-cyan-300">
+                        <Timer className="h-3 w-3" />
+                        Avg / Tugas
+                      </p>
+                      <p className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
+                        {formatDuration(staff.avgTaskDurationSeconds)}
+                      </p>
+                    </div>
+                    <div className="border-l border-cyan-200/80 pl-2.5 dark:border-cyan-900/60">
+                      <p className="text-[10px] font-bold uppercase text-cyan-800 dark:text-cyan-300">
+                        Rata-rata / SKU
+                      </p>
+                      <p className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
+                        {formatDuration(staff.avgSkuDurationSeconds)}
+                      </p>
+                    </div>
+                  </div>
+
                   {/* Status Badges */}
                   <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
                     {staff.pendingCount > 0 && (
@@ -906,7 +994,7 @@ export function DccTasksClient({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[980px] text-left text-sm">
+                <table className="w-full min-w-[1120px] text-left text-sm">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
                     <tr>
                       <th className="w-11 px-4 py-3">
@@ -922,6 +1010,7 @@ export function DccTasksClient({
                       <th className="px-3 py-3">PIC &amp; Divisi</th>
                       <th className="px-3 py-3">Progres SKU</th>
                       <th className="px-3 py-3">Status</th>
+                      <th className="px-3 py-3">Durasi Pengerjaan</th>
                       <th className="px-3 py-3">Deadline</th>
                       <th className="px-4 py-3 text-right">Aksi</th>
                     </tr>
@@ -935,6 +1024,7 @@ export function DccTasksClient({
                         <FragmentRow
                           key={task.id}
                           task={task}
+                          nowMs={nowMs}
                           isChecked={isChecked}
                           isExpanded={isExpanded}
                           onToggleSelect={() => toggleSelectTask(task.id)}
@@ -1042,6 +1132,7 @@ export function DccTasksClient({
 
 interface FragmentRowProps {
   task: DccTaskRow;
+  nowMs: number;
   isChecked: boolean;
   isExpanded: boolean;
   onToggleSelect: () => void;
@@ -1052,6 +1143,7 @@ interface FragmentRowProps {
 
 function FragmentRow({
   task,
+  nowMs,
   isChecked,
   isExpanded,
   onToggleSelect,
@@ -1059,6 +1151,7 @@ function FragmentRow({
   onOpenAudit,
   onPreviewPhoto,
 }: FragmentRowProps) {
+  const durationInfo = resolveTaskDurationSeconds(task, nowMs);
   return (
     <>
       <tr
@@ -1158,6 +1251,32 @@ function FragmentRow({
           </div>
         </td>
 
+        <td className="whitespace-nowrap px-3 py-3.5 align-top text-xs">
+          {durationInfo.seconds !== null ? (
+            <div>
+              <span
+                title={formatDuration(durationInfo.seconds)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold ${
+                  durationInfo.isLive
+                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                    : "bg-cyan-50 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300"
+                }`}
+              >
+                {durationInfo.isLive && (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+                )}
+                <Timer className="h-3 w-3 shrink-0" />
+                <span>{formatDurationCompact(durationInfo.seconds)}</span>
+              </span>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                {formatDuration(durationInfo.seconds)}
+              </p>
+            </div>
+          ) : (
+            <span className="text-slate-400">Belum mulai</span>
+          )}
+        </td>
+
         <td className="whitespace-nowrap px-3 py-3.5 align-top text-xs text-slate-600">
           <div className="flex items-center gap-1">
             <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
@@ -1190,7 +1309,7 @@ function FragmentRow({
 
       {isExpanded && (
         <tr className="bg-slate-50/70">
-          <td colSpan={7} className="px-4 py-3">
+          <td colSpan={8} className="px-4 py-3">
             <DccComparisonTable
               items={task.dccItems}
               summary={task.dccSummary}

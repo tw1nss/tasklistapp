@@ -37,6 +37,9 @@ function serializeConfigResponse(config: {
   slocMasterChart: string | null;
   msltcChart: string | null;
   rackMasterChart: string | null;
+  autoSyncEnabled: boolean;
+  autoSyncIntervalMinutes: number;
+  nextAutoSyncAt: Date | null;
   lastSyncAt: Date | null;
   lastSyncStatus: string | null;
   updatedAt: Date;
@@ -57,6 +60,11 @@ function serializeConfigResponse(config: {
       msltc: extractChartId(config?.msltcChart),
       rackMaster: extractChartId(config?.rackMasterChart),
     },
+    autoSyncEnabled: config?.autoSyncEnabled ?? true,
+    autoSyncIntervalMinutes: config?.autoSyncIntervalMinutes ?? 30,
+    nextAutoSyncAt: config?.nextAutoSyncAt
+      ? config.nextAutoSyncAt.toISOString()
+      : null,
     lastSyncAt: config?.lastSyncAt ? config.lastSyncAt.toISOString() : null,
     lastSyncStatus: config?.lastSyncStatus ?? null,
     updatedAt: config?.updatedAt ? config.updatedAt.toISOString() : null,
@@ -136,6 +144,28 @@ export async function PUT(request: NextRequest) {
           ? input.csrfToken || null
           : existing?.csrfToken ?? null;
 
+      const nextAutoSyncEnabled =
+        input.autoSyncEnabled !== undefined
+          ? input.autoSyncEnabled
+          : existing?.autoSyncEnabled ?? true;
+
+      const nextIntervalMinutes =
+        input.autoSyncIntervalMinutes !== undefined
+          ? input.autoSyncIntervalMinutes
+          : existing?.autoSyncIntervalMinutes ?? 30;
+
+      const baseScheduleTime = existing?.lastSyncAt
+        ? Math.max(Date.now(), existing.lastSyncAt.getTime() + nextIntervalMinutes * 60_000)
+        : Date.now() + nextIntervalMinutes * 60_000;
+
+      const nextAutoSyncAt = nextAutoSyncEnabled
+        ? input.autoSyncEnabled !== undefined ||
+          input.autoSyncIntervalMinutes !== undefined ||
+          !existing?.nextAutoSyncAt
+          ? new Date(baseScheduleTime)
+          : existing.nextAutoSyncAt
+        : null;
+
       const payload = {
         baseUrl: nextBaseUrl,
         cookieHeader: nextCookie,
@@ -156,6 +186,9 @@ export async function PUT(request: NextRequest) {
           input.rackMasterChart !== undefined
             ? input.rackMasterChart || null
             : existing?.rackMasterChart ?? null,
+        autoSyncEnabled: nextAutoSyncEnabled,
+        autoSyncIntervalMinutes: nextIntervalMinutes,
+        nextAutoSyncAt,
         updatedBy: ctx.user.id,
       };
 

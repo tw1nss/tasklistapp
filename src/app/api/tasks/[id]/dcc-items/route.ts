@@ -144,6 +144,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const now = new Date();
     const updatedItems = await prisma.$transaction(async (tx) => {
       for (const incoming of parsed.data.items) {
         const current = itemById.get(incoming.id)!;
@@ -245,6 +246,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             labelBarcodeProduct: nextLabelBarcode,
             labelSloc: nextLabelSloc,
             isCounted: completeness.complete,
+            countedAt: completeness.complete ? current.countedAt ?? now : null,
             ...(incoming.itemNotes !== undefined
               ? { itemNotes: incoming.itemNotes?.trim() || null }
               : {}),
@@ -261,7 +263,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
       await tx.task.update({
         where: { id: existing.id },
-        data: { updatedBy: user.id },
+        data: {
+          updatedBy: user.id,
+          ...(existing.startedAt ? {} : { startedAt: now }),
+        },
       });
 
       await tx.taskAuditLog.create({

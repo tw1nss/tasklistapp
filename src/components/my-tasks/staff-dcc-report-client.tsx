@@ -18,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Timer,
   X,
 } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
@@ -28,6 +29,7 @@ import {
   isAdminRole,
   type UserRole,
 } from "@/lib/constants";
+import { formatDuration } from "@/lib/duration";
 import {
   buildStaffDccCsv,
   buildWhatsAppDccReportMessage,
@@ -175,6 +177,10 @@ export function StaffDccReportClient({
         totalSales: 0,
         totalActualQty: 0,
         totalVarianceQty: 0,
+        totalDurationSeconds: null,
+        measuredTaskCount: 0,
+        avgTaskDurationSeconds: null,
+        avgSkuDurationSeconds: null,
       },
     [report]
   );
@@ -658,6 +664,46 @@ export function StaffDccReportClient({
           </div>
         </section>
 
+        {/* Kartu Ringkasan Durasi Pengerjaan (Total & Average) */}
+        <section className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-cyan-200 bg-cyan-50/60 px-4 py-3.5 shadow-xs dark:border-cyan-900/60 dark:bg-cyan-950/30">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-cyan-800 dark:text-cyan-300">
+                Total Durasi Pengerjaan
+              </p>
+              <p className="mt-1 text-lg font-extrabold text-cyan-950 dark:text-cyan-100">
+                {isLoading ? "—" : formatDuration(summary.totalDurationSeconds)}
+              </p>
+              <p className="text-[11px] text-cyan-700 dark:text-cyan-400">
+                Akumulasi dari {summary.measuredTaskCount ?? 0} tugas DCC terukur
+              </p>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-100 text-cyan-700 dark:bg-cyan-900/50 dark:text-cyan-300">
+              <Timer className="h-5 w-5" />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 px-4 py-3.5 shadow-xs dark:border-indigo-900/60 dark:bg-indigo-950/30">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-800 dark:text-indigo-300">
+                Average Waktu Pengerjaan
+              </p>
+              <p className="mt-1 text-lg font-extrabold text-indigo-950 dark:text-indigo-100">
+                {isLoading
+                  ? "—"
+                  : formatDuration(summary.avgTaskDurationSeconds)}
+              </p>
+              <p className="text-[11px] text-indigo-700 dark:text-indigo-400">
+                Rata-rata / SKU:{" "}
+                {isLoading ? "—" : formatDuration(summary.avgSkuDurationSeconds)}
+              </p>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
+              <Timer className="h-5 w-5" />
+            </div>
+          </div>
+        </section>
+
         {/* Error Banner */}
         {error && (
           <div
@@ -853,6 +899,13 @@ export function StaffDccReportClient({
                               <p className="text-[10px] text-slate-500 dark:text-slate-400">
                                 {formatWibDateTime(item.taskApprovedAt)}
                               </p>
+                              {item.taskDurationSeconds !== null &&
+                                item.taskDurationSeconds !== undefined && (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-700 dark:text-cyan-400">
+                                    <Timer className="h-3 w-3" />
+                                    {formatDuration(item.taskDurationSeconds)}
+                                  </p>
+                                )}
                             </div>
                           ) : (
                             <div>
@@ -862,6 +915,13 @@ export function StaffDccReportClient({
                               <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                                 Selesai: {formatWibDateTime(item.taskCompletedAt)}
                               </p>
+                              {item.taskDurationSeconds !== null &&
+                                item.taskDurationSeconds !== undefined && (
+                                  <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-700 dark:text-cyan-400">
+                                    <Timer className="h-3 w-3" />
+                                    {formatDuration(item.taskDurationSeconds)}
+                                  </p>
+                                )}
                             </div>
                           )}
                         </td>
